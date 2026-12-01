@@ -1,0 +1,399 @@
+// Bloomward — render.js
+// One job: draw everything — HUD, garden beds, calendar, inventory,
+// toolbar, overlays. It reads world state and never changes it.
+// Layout (1280x720): top bar, left seed/harvest panel, garden centre,
+// right calendar/quest panel, bottom toolbar.
+
+import { VIEW_W, VIEW_H, PALETTE, TOOLS, CROPS, cropById, SEASONS, BEDS, PLOTS_PER_BED } from './config.js';
+import { seasonForDay, dayInSeason, isMarketDay, weatherInfo, forecast, calendarDays } from './weather.js';
+import { stageOf, isReady, sellPrice, shopOrder } from './crops.js';
+import { bedOf, growingCount, readyCount, harvestValue } from './world.js';
+import { questProgress, nextQuest } from './quests.js';
+import { drawPlant } from './plants.js';
+
+// Geometry the hit-testing in main.js shares.
+export const LAYOUT = {
+  topBar: { x: 0, y: 0, w: VIEW_W, h: 52 },
+  left: { x: 8, y: 60, w: 200, h: 560 },
+  garden: { x: 216, y: 60, w: 784, h: 560 },
+  right: { x: 1008, y: 60, w: 264, h: 560 },
+  toolbar: { x: 216, y: 628, w: 784, h: 84 },
+};
+export const BED_H = 132;
+export const PLOT_W = 118;
+export const PLOT_H = 92;
+
+export function plotRect(bed, slot) {
+  const gx = LAYOUT.garden.x + 8;
+  const gy = LAYOUT.garden.y + 26 + bed * BED_H;
+  return { x: gx + slot * (PLOT_W + 6), y: gy, w: PLOT_W, h: PLOT_H };
+}
+
+export function toolRect(i) {
+  return { x: LAYOUT.toolbar.x + 8 + i * 76, y: LAYOUT.toolbar.y + 8, w: 68, h: 60 };
+}
+
+export function seedRowRect(i) {
+  return { x: LAYOUT.left.x + 8, y: 96 + i * 26, w: LAYOUT.left.w - 16, h: 24 };
+}
+
+export function endDayRect() {
+  return { x: LAYOUT.toolbar.x + 8 + 9 * 76, y: LAYOUT.toolbar.y + 8, w: 84, h: 60 };
+}
+
+function panel(ctx, x, y, w, h, title) {
+  ctx.fillStyle = PALETTE.panel;
+  ctx.strokeStyle = PALETTE.panelEdge;
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, x, y, w, h, 10);
+  ctx.fill();
+  ctx.stroke();
+  if (title) {
+    ctx.fillStyle = PALETTE.ink;
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(title, x + 10, y + 20);
+  }
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function text(ctx, s, x, y, size = 13, color = PALETTE.ink, weight = '', align = 'left') {
+  ctx.fillStyle = color;
+  ctx.font = `${weight ? weight + ' ' : ''}${size}px sans-serif`;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(s, x, y);
+}
+
+export function draw(ctx, world, qs, ui) {
+  ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+  ctx.fillStyle = PALETTE.cream;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  if (ui.screen === 'title') { drawTitle(ctx, ui); return; }
+  drawTopBar(ctx, world, qs);
+  drawLeftPanel(ctx, world);
+  drawGarden(ctx, world, ui);
+  drawRightPanel(ctx, world, qs);
+  drawToolbar(ctx, world, ui);
+  drawFloats(ctx, world);
+  drawCursorTool(ctx, world, ui);
+  if (ui.shopOpen) drawShop(ctx, world);
+  if (ui.daySummary) drawDaySummary(ctx, world, ui);
+  if (world.over) drawGameOver(ctx, world, qs);
+}
+
+function drawTitle(ctx, ui) {
+  ctx.fillStyle = '#5d9c46';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  ctx.fillStyle = '#f7f1de';
+  ctx.beginPath(); ctx.arc(640, 150, 110, 0, Math.PI * 2); ctx.fill();
+  text(ctx, '🌱', 640, 195, 90, '#3f7d2c', 'bold', 'center');
+  text(ctx, 'BLOOMWARD', 640, 300, 64, '#fffaf0', 'bold', 'center');
+  text(ctx, '12 crops · 24 beds · 4 seasons · 12 quests · 3 modes', 640, 340, 20, '#eaf7d8', '', 'center');
+  text(ctx, 'Plant it. Water it. Watch it grow. Sell it on market day.', 640, 372, 16, '#eaf7d8', '', 'center');
+  const modes = [
+    ['1', 'Season Story', '28 days · 4 seasons · 12 quests · earn 500 coins'],
+    ['2', 'Timed Harvest', '7 days · every coin counts · chase the best score'],
+    ['3', 'Zen Sandbox', 'No clock · no quests · just the garden'],
+  ];
+  modes.forEach(([key, name, desc], i) => {
+    const y = 420 + i * 72;
+    ctx.fillStyle = ui.hoverMode === i ? '#fffaf0' : 'rgba(255,250,240,0.85)';
+    roundRect(ctx, 390, y, 500, 58, 12); ctx.fill();
+    text(ctx, `[${key}]  ${name}`, 410, y + 24, 18, PALETTE.ink, 'bold');
+    text(ctx, desc, 410, y + 45, 13, PALETTE.muted);
+  });
+  text(ctx, 'Click a mode or press 1 / 2 / 3 — then plant with the Trowel (1), water with the Can (2), harvest with the Basket (3).', 640, 660, 13, '#eaf7d8', '', 'center');
+}
+
+function drawTopBar(ctx, world, qs) {
+  const b = LAYOUT.topBar;
+  ctx.fillStyle = '#3f7d2c';
+  ctx.fillRect(b.x, b.y, b.w, b.h);
+  text(ctx, '🌱 Bloomward', 14, 33, 20, '#fffaf0', 'bold');
+  const season = seasonForDay(world.day);
+  const w = weatherInfo(world.weather);
+  text(ctx, `🪙 ${world.coins}`, 200, 33, 18, '#ffe08a', 'bold');
+  text(ctx, `Day ${world.day} / 28 · ${season.name} ${dayInSeason(world.day)}/7`, 330, 33, 16, '#fffaf0');
+  text(ctx, `${w.icon} ${w.name}`, 560, 33, 16, '#fffaf0');
+  if (isMarketDay(world.day)) text(ctx, '★ MARKET DAY +50%', 680, 33, 15, '#ffe08a', 'bold');
+  const nq = nextQuest(world, qs);
+  const done = qs.done.size;
+  text(ctx, `Quests ${done}/12`, 900, 33, 15, '#eaf7d8', 'bold');
+  if (nq) text(ctx, `Next: ${nq.name}`, 990, 33, 13, '#eaf7d8');
+  else text(ctx, 'All quests done! ★', 990, 33, 13, '#ffe08a', 'bold');
+  text(ctx, `${world.mode === 'story' ? 'Season Story' : world.mode === 'timed' ? 'Timed Harvest' : 'Zen Sandbox'}`, 1180, 33, 12, '#cfe8b8', '', 'right');
+}
+
+function drawLeftPanel(ctx, world) {
+  const p = LAYOUT.left;
+  panel(ctx, p.x, p.y, p.w, p.h, '🌾 SEEDS — click to pick');
+  // Seed rows: in-season crops first.
+  const order = shopOrder(world.day);
+  order.forEach((crop, i) => {
+    const r = seedRowRect(i);
+    const count = world.seeds[crop.id] ?? 0;
+    const selected = world.selectedCrop === crop.id;
+    if (selected) {
+      ctx.fillStyle = '#e3f0d4';
+      roundRect(ctx, r.x, r.y, r.w, r.h, 6); ctx.fill();
+    }
+    ctx.fillStyle = crop.fruit;
+    ctx.beginPath(); ctx.arc(r.x + 12, r.y + 12, 7, 0, Math.PI * 2); ctx.fill();
+    text(ctx, crop.name, r.x + 24, r.y + 16, 12, PALETTE.ink, selected ? 'bold' : '');
+    text(ctx, `×${count}`, r.x + r.w - 34, r.y + 16, 12, count > 0 ? PALETTE.ink : PALETTE.muted, 'bold');
+    text(ctx, `${crop.seedCost}c`, r.x + r.w - 8, r.y + 16, 11, PALETTE.muted, '', 'right');
+  });
+  const hy = p.y + 96 + 12 * 26 + 8;
+  text(ctx, '🧺 HARVEST BASKET', p.x + 10, hy, 13, PALETTE.ink, 'bold');
+  let y = hy + 20;
+  let any = false;
+  for (const [id, n] of Object.entries(world.harvest)) {
+    if (n <= 0) continue;
+    any = true;
+    const crop = cropById(id);
+    text(ctx, `${crop.name} ×${n}`, p.x + 12, y, 12, PALETTE.ink);
+    text(ctx, `${sellPrice(crop, world.day, isMarketDay(world.day)) * n}c`, p.x + p.w - 12, y, 12, PALETTE.gold, 'bold', 'right');
+    y += 18;
+  }
+  if (!any) { text(ctx, 'Empty — harvest a ripe crop.', p.x + 12, y, 12, PALETTE.muted); y += 18; }
+  y += 6;
+  const value = harvestValue(world);
+  ctx.fillStyle = '#fff3c4';
+  roundRect(ctx, p.x + 8, y, p.w - 16, 30, 8); ctx.fill();
+  text(ctx, `Basket value: ${value} coins  [S] Sell`, p.x + 14, y + 20, 12, PALETTE.ink, 'bold');
+  y += 44;
+  text(ctx, '📜 GARDEN LOG', p.x + 10, y, 13, PALETTE.ink, 'bold');
+  y += 18;
+  for (const line of world.log.slice(0, 4)) {
+    text(ctx, line.length > 30 ? line.slice(0, 29) + '…' : line, p.x + 12, y, 11, PALETTE.muted);
+    y += 15;
+  }
+}
+
+function drawGarden(ctx, world, ui) {
+  const g = LAYOUT.garden;
+  ctx.fillStyle = PALETTE.grass;
+  roundRect(ctx, g.x, g.y, g.w, g.h, 12); ctx.fill();
+  // Season-tinted sky strip across the garden top.
+  const season = seasonForDay(world.day);
+  ctx.fillStyle = season.light;
+  ctx.fillRect(g.x, g.y, g.w, 18);
+  text(ctx, `Beds · ${season.name} — ${weatherInfo(world.weather).icon} ${weatherInfo(world.weather).name}${world.weather === 'rain' || world.weather === 'storm' ? ' waters every plot' : ''}`, g.x + 10, g.y + 13, 11, season.dark, 'bold');
+  for (let bed = 0; bed < BEDS; bed++) {
+    const bedSeason = SEASONS[bed];
+    const gy = g.y + 26 + bed * BED_H;
+    ctx.fillStyle = PALETTE.bedWood;
+    roundRect(ctx, g.x + 4, gy - 4, g.w - 8, PLOT_H + 16, 8); ctx.fill();
+    text(ctx, `Bed ${bed + 1} · ${bedSeason.name} bed`, g.x + 12, gy - 8 + 2, 11, '#fffaf0', 'bold');
+    const up = world.bedUpgrades[bed];
+    let ux = g.x + g.w - 130;
+    if (up.scarecrow) { text(ctx, '🎃', ux, gy + 2, 13); ux += 22; }
+    if (up.sprinkler) { text(ctx, '💧', ux, gy + 2, 13); ux += 22; }
+    if (up.greenhouse) { text(ctx, '🏠', ux, gy + 2, 13); ux += 22; }
+    for (let slot = 0; slot < PLOTS_PER_BED; slot++) {
+      drawPlot(ctx, world, bed * PLOTS_PER_BED + slot, plotRect(bed, slot), ui);
+    }
+  }
+  text(ctx, 'Click a plot with the selected tool · [Space] End day · [B] Seed shop · [S] Sell basket', g.x + 4, g.y + g.h - 6, 11, '#eaf7d8');
+}
+
+function drawPlot(ctx, world, idx, r, ui) {
+  const plot = world.plots[idx];
+  const hover = ui.hoverPlot === idx;
+  ctx.fillStyle = plot.tilled ? PALETTE.soil : '#8a6a44';
+  roundRect(ctx, r.x, r.y, r.w, r.h, 8); ctx.fill();
+  ctx.strokeStyle = hover ? '#ffe08a' : 'rgba(0,0,0,0.15)';
+  ctx.lineWidth = hover ? 3 : 1;
+  roundRect(ctx, r.x, r.y, r.w, r.h, 8); ctx.stroke();
+  if (plot.crop) {
+    const stage = stageOf(plot);
+    drawPlant(ctx, plot.crop, stage, r.x + r.w / 2, r.y + r.h - 22, 52);
+    const crop = cropById(plot.crop);
+    const short = crop.name.length > 12 ? crop.name.slice(0, 11) + '…' : crop.name;
+    text(ctx, short, r.x + 6, r.y + 14, 10, '#fffaf0', 'bold');
+    if (isReady(plot)) {
+      ctx.fillStyle = '#ffe08a';
+      roundRect(ctx, r.x + r.w - 54, r.y + r.h - 26, 48, 15, 7); ctx.fill();
+      text(ctx, 'READY!', r.x + r.w - 30, r.y + r.h - 15, 9, '#7a5200', 'bold', 'center');
+    } else {
+      const pct = Math.round((plot.growth / crop.growDays) * 100);
+      text(ctx, `${pct}%`, r.x + r.w - 8, r.y + 14, 10, '#ffe9c4', '', 'right');
+    }
+    if (plot.pest) text(ctx, '🐛', r.x + 8, r.y + 18, 14);
+    // Moisture bar.
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(r.x + 8, r.y + r.h - 8, r.w - 16, 4);
+    ctx.fillStyle = PALETTE.water;
+    ctx.fillRect(r.x + 8, r.y + r.h - 8, (r.w - 16) * (plot.moisture / 100), 4);
+  } else if (plot.tilled) {
+    text(ctx, 'tilled — plant here', r.x + r.w / 2, r.y + r.h / 2, 10, '#e8d9b8', '', 'center');
+  } else {
+    text(ctx, 'untilled', r.x + r.w / 2, r.y + r.h / 2, 10, '#d9c9a3', '', 'center');
+  }
+}
+
+function drawRightPanel(ctx, world, qs) {
+  const p = LAYOUT.right;
+  panel(ctx, p.x, p.y, p.w, p.h, '📅 SEASON CALENDAR');
+  // 28-day strip, 4 rows x 7 cols.
+  const days = calendarDays();
+  const cw = (p.w - 20) / 7;
+  days.forEach((d, i) => {
+    const col = i % 7;
+    const row = Math.floor(i / 7);
+    const x = p.x + 10 + col * cw;
+    const y = p.y + 30 + row * 30;
+    const season = SEASONS.find((s) => s.id === d.season);
+    ctx.fillStyle = d.day === world.day ? '#ffe08a' : season.light;
+    roundRect(ctx, x + 1, y, cw - 2, 26, 5); ctx.fill();
+    if (d.day === world.day) { ctx.strokeStyle = '#7a5200'; ctx.lineWidth = 2; roundRect(ctx, x + 1, y, cw - 2, 26, 5); ctx.stroke(); }
+    text(ctx, `${d.day}`, x + cw / 2, y + 12, 10, season.dark, 'bold', 'center');
+    text(ctx, d.market ? '★' : weatherInfo(d.weather).icon, x + cw / 2, y + 23, 9, season.dark, '', 'center');
+  });
+  let y = p.y + 30 + 4 * 30 + 12;
+  text(ctx, `Today: Day ${world.day} · ${seasonForDay(world.day).name} ${dayInSeason(world.day)}/7`, p.x + 10, y, 12, PALETTE.ink, 'bold');
+  y += 18;
+  text(ctx, 'Forecast: ' + forecast(world.day).map((f) => `D${f.day} ${weatherInfo(f.weather).icon}`).join('  '), p.x + 10, y, 12, PALETTE.muted);
+  y += 10;
+  text(ctx, '★ = market day (+50% sell)   🎃🏠💧 = bed upgrades', p.x + 10, y + 14, 10, PALETTE.muted);
+  y += 34;
+  text(ctx, '🏆 QUESTS — 12 to complete', p.x + 10, y, 13, PALETTE.ink, 'bold');
+  y += 6;
+  const list = questProgress(world, qs);
+  for (const q of list) {
+    y += 17;
+    text(ctx, q.done ? '✅' : '⬜', p.x + 10, y, 11);
+    text(ctx, q.name, p.x + 30, y, 11, q.done ? PALETTE.muted : PALETTE.ink, q.done ? '' : 'bold');
+    text(ctx, `${q.progress}/${q.target}`, p.x + p.w - 10, y, 11, q.done ? '#3f7d2c' : PALETTE.muted, '', 'right');
+  }
+  y += 24;
+  text(ctx, `🌱 ${growingCount(world)} growing · ✅ ${readyCount(world)} ready · 🪙 ${world.coins} coins`, p.x + 10, y, 12, PALETTE.ink, 'bold');
+}
+
+function drawToolbar(ctx, world, ui) {
+  const t = LAYOUT.toolbar;
+  panel(ctx, t.x, t.y, t.w, t.h, '');
+  TOOLS.forEach((tool, i) => {
+    const r = toolRect(i);
+    const owned = world.ownedTools.has(tool.id);
+    const selected = world.selectedTool === tool.id;
+    ctx.fillStyle = selected ? '#ffe08a' : owned ? '#fffaf0' : '#e8e0cc';
+    roundRect(ctx, r.x, r.y, r.w, r.h, 8); ctx.fill();
+    ctx.strokeStyle = selected ? '#7a5200' : '#d9c9a3';
+    ctx.lineWidth = selected ? 2.5 : 1;
+    roundRect(ctx, r.x, r.y, r.w, r.h, 8); ctx.stroke();
+    text(ctx, tool.icon, r.x + r.w / 2, r.y + 26, 20, owned ? PALETTE.ink : '#b0a888', '', 'center');
+    text(ctx, tool.name, r.x + r.w / 2, r.y + 44, 9, owned ? PALETTE.ink : '#b0a888', selected ? 'bold' : '', 'center');
+    text(ctx, `[${tool.key}]`, r.x + r.w / 2, r.y + 56, 9, PALETTE.muted, '', 'center');
+    if (!owned) text(ctx, `${tool.cost}c`, r.x + r.w - 6, r.y + 12, 10, PALETTE.gold, 'bold', 'right');
+  });
+  const e = endDayRect();
+  ctx.fillStyle = '#3f7d2c';
+  roundRect(ctx, e.x, e.y, e.w, e.h, 8); ctx.fill();
+  text(ctx, '🌙', e.x + e.w / 2, e.y + 26, 18, '#fffaf0', '', 'center');
+  text(ctx, 'END DAY', e.x + e.w / 2, e.y + 44, 10, '#fffaf0', 'bold', 'center');
+  text(ctx, '[Space]', e.x + e.w / 2, e.y + 56, 9, '#cfe8b8', '', 'center');
+}
+
+function drawFloats(ctx, world) {
+  for (const f of world.floats) {
+    const a = 1 - f.t / 1.4;
+    ctx.globalAlpha = Math.max(0, a);
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+    ctx.strokeText(f.text, f.x, f.y - f.t * 30);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, f.y - f.t * 30);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawCursorTool(ctx, world, ui) {
+  if (!ui.mouseInGarden && world.selectedTool !== 'can') return;
+  const { x, y } = ui.mouse;
+  if (world.selectedTool === 'can') {
+    // The watering can in hand, at the cursor.
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = '#3f8fd2';
+    roundRect(ctx, -16, -12, 30, 22, 5); ctx.fill();
+    ctx.fillStyle = '#2c6aa8';
+    ctx.fillRect(-22, -4, 10, 5);
+    ctx.fillStyle = '#7fb3d5';
+    ctx.fillRect(14, -8, 16, 4);
+    ctx.fillStyle = '#3f8fd2';
+    ctx.beginPath(); ctx.arc(6, -12, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#9fd0f0';
+    for (const [dx, dy] of [[34, 2], [38, 10], [30, 12]]) {
+      ctx.beginPath(); ctx.arc(dx, dy, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    text(ctx, 'Watering Can in hand', x + 44, y + 22, 11, '#2c6aa8', 'bold');
+  }
+}
+
+function drawShop(ctx, world) {
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  const w = 560, h = 560, x = (VIEW_W - w) / 2, y = 80;
+  panel(ctx, x, y, w, h, `🌱 SEED SHOP — you have ${world.coins} coins  [B] close`);
+  const order = shopOrder(world.day);
+  order.forEach((crop, i) => {
+    const ry = y + 36 + i * 40;
+    const inSeason = crop.season === seasonForDay(world.day).id;
+    ctx.fillStyle = crop.fruit;
+    ctx.beginPath(); ctx.arc(x + 24, ry + 10, 9, 0, Math.PI * 2); ctx.fill();
+    text(ctx, crop.name, x + 42, ry + 14, 14, PALETTE.ink, 'bold');
+    text(ctx, `${crop.growDays}d · yields ${crop.yield} · sells ${crop.sell}c${inSeason ? ' · ★ in season' : ''}`, x + 42, ry + 30, 11, inSeason ? '#3f7d2c' : PALETTE.muted);
+    const afford = world.coins >= crop.seedCost;
+    ctx.fillStyle = afford ? '#3f7d2c' : '#b0a888';
+    roundRect(ctx, x + w - 110, ry, 96, 30, 8); ctx.fill();
+    text(ctx, `Buy ${crop.seedCost}c`, x + w - 62, ry + 20, 12, '#fffaf0', 'bold', 'center');
+    text(ctx, `own ×${world.seeds[crop.id] ?? 0}`, x + w - 118, ry + 20, 11, PALETTE.muted, '', 'right');
+  });
+  text(ctx, 'Click a Buy button to buy one seed. In-season crops grow full speed and sell for +25%.', x + 14, y + h - 12, 12, PALETTE.muted);
+}
+
+function drawDaySummary(ctx, world, ui) {
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  const w = 520, h = 300, x = (VIEW_W - w) / 2, y = 200;
+  panel(ctx, x, y, w, h, `🌙 Day ${world.day - 1} ends — Day ${world.day} begins`);
+  let yy = y + 48;
+  const events = world.dayEvents.length > 0 ? world.dayEvents : ['A quiet night in the garden.'];
+  for (const e of events) { text(ctx, e, x + 20, yy, 14, PALETTE.ink); yy += 24; }
+  yy += 8;
+  text(ctx, `🌱 ${growingCount(world)} crops growing · ✅ ${readyCount(world)} ready to harvest`, x + 20, yy, 14, PALETTE.ink, 'bold');
+  yy += 24;
+  text(ctx, `Tomorrow: ${seasonForDay(world.day).name} · ${weatherInfo(world.weather).icon} ${weatherInfo(world.weather).name}${isMarketDay(world.day) ? ' · ★ MARKET DAY' : ''}`, x + 20, yy, 14, '#3f7d2c', 'bold');
+  yy += 36;
+  text(ctx, 'Click anywhere to keep gardening', x + w / 2, yy, 13, PALETTE.muted, '', 'center');
+}
+
+function drawGameOver(ctx, world, qs) {
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  const w = 560, h = 340, x = (VIEW_W - w) / 2, y = 180;
+  panel(ctx, x, y, w, h, '🌻 The season turns — story complete!');
+  let yy = y + 52;
+  text(ctx, `Final coins: ${world.coins}  ·  Crops harvested: ${world.stats.harvested}`, x + 24, yy, 16, PALETTE.ink, 'bold'); yy += 30;
+  text(ctx, `Quests completed: ${qs.done.size} / 12`, x + 24, yy, 16, PALETTE.ink, 'bold'); yy += 30;
+  text(ctx, `Score: ${world.score}`, x + 24, yy, 16, '#3f7d2c', 'bold'); yy += 40;
+  text(ctx, world.coins >= 500 ? '★ Master Gardener! 500 coins earned.' : 'The garden keeps growing — play Zen Sandbox for more.', x + 24, yy, 14, PALETTE.muted);
+  yy += 40;
+  text(ctx, 'Press R to play again · Press 3 for Zen Sandbox', x + w / 2, yy, 13, PALETTE.muted, '', 'center');
+}

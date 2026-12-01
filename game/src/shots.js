@@ -1,0 +1,146 @@
+// Bloomward — shots.js
+// One job: staged scenes for the screenshots. `?shot=<name>` builds a
+// deterministic garden state, renders it once, and signals readiness
+// with window.__shotReady. Every screenshot is a real render of the
+// game's own code — never edited, composited or borrowed.
+
+import { newWorld, plant, water, harvest, till, compost, buySeeds, endDay } from './world.js';
+import { cropById } from './config.js';
+import { newQuestState, updateQuests } from './quests.js';
+
+function fillBed(world, bed, cropId, growths) {
+  for (let slot = 0; slot < 6; slot++) {
+    const idx = bed * 6 + slot;
+    const plot = world.plots[idx];
+    plot.tilled = true;
+    plot.crop = cropId;
+    plot.growth = growths[slot % growths.length];
+    plot.moisture = 60 + slot * 6;
+    plot.fertility = 80;
+  }
+}
+
+function seedWorld(world) {
+  // A mid-story garden: day 9, Summer, market tomorrow, coins to show.
+  world.day = 9;
+  world.coins = 148;
+  world.weather = 'sunny';
+  world.seeds = {
+    'springpea': 4, 'ruby-radish': 5, 'moon-lettuce': 3, 'sun-tomato': 6,
+    'golden-corn': 4, 'lantern-pumpkin': 2, 'ember-carrot': 3, 'stone-cabbage': 2,
+    'wine-beet': 4, 'frost-kale': 2, 'snow-garlic': 1, 'lantern-turnip': 3,
+  };
+  world.harvest = { 'ruby-radish': 6, 'springpea': 9, 'sun-tomato': 4 };
+  world.stats.harvested = 19;
+  world.stats.planted = 24;
+  world.stats.coinsTotal = 148;
+  // Staged quest progress, consistent with the log: 6 plots watered today,
+  // 11 plots growing at once, one season harvested so far, 48 coins today.
+  world.stats.wateredDay = 6;
+  world.stats.coinsDay = 48;
+  world.stats.growingAtOnce = 11;
+  world.stats.seasonsHarvested = new Set(['spring']);
+}
+
+// Each scene returns { world, qs, ui } overrides for main.js to render.
+export function stageShot(name) {
+  const world = newWorld('story');
+  const qs = newQuestState();
+  const ui = { screen: 'game', shopOpen: false, daySummary: false, hoverPlot: -1, hoverMode: -1, mouse: { x: 640, y: 360 }, mouseInGarden: true };
+
+  if (name === 'cover' || name === 'day' || !name) {
+    // Cover: beds with crops at several stages, can in hand, inventory + calendar.
+    seedWorld(world);
+    fillBed(world, 0, 'sun-tomato', [0.4, 1.6, 3.2, 4, 2.4, 0.8]);
+    fillBed(world, 1, 'golden-corn', [5, 2.5, 4.4, 1.2, 3.6, 5]);
+    fillBed(world, 2, 'lantern-pumpkin', [6, 3.1, 5.2, 1.5, 6, 2.2]);
+    fillBed(world, 3, 'ember-carrot', [4, 1.8, 3.9, 0.6, 2.8, 4]);
+    world.plots[3].pest = true; // one aphid to clear, visible in the shot
+    world.selectedTool = 'can';
+    world.selectedCrop = 'sun-tomato';
+    ui.mouse = { x: 560, y: 300 }; // watering can in hand over Bed 2
+    ui.hoverPlot = 8;
+    world.floats.push({ x: 560, y: 280, text: 'WATERED!', color: '#2c6aa8', t: 0.2 });
+    world.floats.push({ x: 820, y: 180, text: '+24 coins', color: '#3f7d2c', t: 0.3 });
+    qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest');
+    world.questsDone = new Set(qs.done);
+    world.log = ['Planted Sun Tomato.', 'Watered 6 plots.', 'Harvested 4× Ruby Radish.', 'Market day tomorrow!'];
+  } else if (name === 'harvest') {
+    // Harvest moment: many READY crops, basket full, callouts.
+    seedWorld(world);
+    world.day = 14;
+    world.weather = 'sunny';
+    fillBed(world, 0, 'sun-tomato', [4, 4, 4, 3.2, 4, 4]);
+    fillBed(world, 1, 'golden-corn', [5, 5, 4.2, 5, 5, 3.8]);
+    fillBed(world, 2, 'ember-carrot', [4, 4, 4, 4, 3.5, 4]);
+    fillBed(world, 3, 'wine-beet', [3, 3, 3, 2.6, 3, 3]);
+    world.harvest = { 'sun-tomato': 16, 'golden-corn': 9, 'ember-carrot': 12, 'wine-beet': 9 };
+    world.selectedTool = 'basket';
+    world.selectedCrop = 'golden-corn';
+    world.stats.wateredDay = 8;
+    world.stats.coinsDay = 64;
+    world.stats.growingAtOnce = 24;
+    world.stats.seasonsHarvested = new Set(['spring', 'summer', 'autumn']);
+    ui.mouse = { x: 480, y: 240 };
+    ui.hoverPlot = 1;
+    world.floats.push({ x: 480, y: 220, text: 'HARVEST +4!', color: '#3f7d2c', t: 0.1 });
+    world.floats.push({ x: 700, y: 300, text: '+12 coins', color: '#3f7d2c', t: 0.4 });
+    world.floats.push({ x: 900, y: 160, text: 'READY!', color: '#7a5200', t: 0.2 });
+    qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest'); qs.done.add('green-thumb');
+    world.questsDone = new Set(qs.done);
+    world.log = ['Harvested 4× Sun Tomato.', 'Harvested 3× Golden Corn.', 'Basket is full — sell it!'];
+  } else if (name === 'market') {
+    // Market day: shop open, basket value high, calendar shows ★.
+    seedWorld(world);
+    world.day = 14; // market day
+    world.weather = 'cloudy';
+    fillBed(world, 0, 'sun-tomato', [4, 2.1, 4, 1.2, 3.6, 4]);
+    fillBed(world, 1, 'golden-corn', [5, 3.3, 5, 2.0, 4.1, 5]);
+    fillBed(world, 2, 'lantern-pumpkin', [6, 4.4, 6, 3.0, 5.5, 6]);
+    fillBed(world, 3, 'frost-kale', [4, 2.2, 3.8, 1.4, 2.9, 4]);
+    world.harvest = { 'sun-tomato': 12, 'golden-corn': 6, 'lantern-pumpkin': 4, 'ruby-radish': 8 };
+    world.coins = 212;
+    world.stats.wateredDay = 5;
+    world.stats.coinsDay = 96;
+    world.stats.soldMarket = 10;
+    world.stats.growingAtOnce = 11;
+    world.stats.seasonsHarvested = new Set(['spring', 'summer']);
+    world.selectedTool = 'basket';
+    ui.shopOpen = true;
+    ui.mouse = { x: 640, y: 360 };
+    qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest'); qs.done.add('market-day');
+    world.questsDone = new Set(qs.done);
+    world.log = ['Market day! +50% on every sale.', 'Sold 10 crops for 96 coins.', 'Bought 2× Lantern Pumpkin seeds.'];
+  } else if (name === 'winter') {
+    // Winter: frost kale + snow garlic, calendar on Winter, greenhouse bed.
+    seedWorld(world);
+    world.day = 24; // Winter, day 3 of 7
+    world.weather = 'rain';
+    world.coins = 326;
+    fillBed(world, 0, 'frost-kale', [4, 2.4, 3.9, 1.1, 4, 2.7]);
+    fillBed(world, 1, 'snow-garlic', [5, 3.1, 4.6, 2.0, 5, 3.4]);
+    fillBed(world, 2, 'lantern-turnip', [3, 1.6, 2.9, 0.8, 3, 1.9]);
+    fillBed(world, 3, 'sun-tomato', [4, 2.8, 3.5, 1.5, 4, 2.3]); // greenhouse bed keeps summer alive
+    world.bedUpgrades[3].greenhouse = true;
+    world.bedUpgrades[0].scarecrow = true;
+    world.bedUpgrades[1].sprinkler = true;
+    world.ownedTools.add('scarecrow'); world.ownedTools.add('sprinkler'); world.ownedTools.add('greenhouse');
+    world.harvest = { 'frost-kale': 9, 'snow-garlic': 4, 'lantern-turnip': 6 };
+    world.stats.wateredDay = 7;
+    world.stats.rainWatered = 8;
+    world.stats.coinsDay = 30;
+    world.stats.growingAtOnce = 11;
+    world.stats.seasonsHarvested = new Set(['spring', 'summer', 'autumn', 'winter']);
+    world.selectedTool = 'can';
+    world.selectedCrop = 'frost-kale';
+    ui.mouse = { x: 420, y: 200 };
+    ui.hoverPlot = 2;
+    world.floats.push({ x: 420, y: 180, text: 'WATERED!', color: '#2c6aa8', t: 0.2 });
+    qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest'); qs.done.add('winter-keeper'); qs.done.add('pest-patrol'); qs.done.add('rain-saver'); qs.done.add('four-feast');
+    world.questsDone = new Set(qs.done);
+    world.log = ['Winter rain waters every plot.', 'Frost Kale ready in the greenhouse bed.', 'Snow Garlic growing strong.'];
+  }
+
+  updateQuests(world, qs);
+  return { world, qs, ui };
+}
