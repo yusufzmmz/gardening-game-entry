@@ -5,7 +5,7 @@
 
 import {
   BEDS, PLOTS_PER_BED, PLOT_COUNT, START_COINS, START_SEEDS,
-  TOOLS, cropById, TOTAL_DAYS,
+  TOOLS, cropById, TOTAL_DAYS, SEASON_GOAL_TARGET, SEASON_GOAL_BONUS,
 } from './config.js';
 import { seasonForDay, weatherForDay, isMarketDay, weatherInfo } from './weather.js';
 import { newPlot, growthPerDay, isReady, sellPrice } from './crops.js';
@@ -31,6 +31,8 @@ export function newWorld(mode = 'story') {
       planted: 0, harvested: 0, wateredDay: 0, soldMarket: 0, rainWatered: 0,
       pestsCleared: 0, harvestPumpkin: 0, harvestWinter: 0, coinsDay: 0,
       coinsTotal: 0, growingAtOnce: 0, seasonsHarvested: new Set(),
+      harvestedSeason: 0,   // crops harvested inside the current season
+      seasonGoalDone: null, // season id whose Harvest Festival already paid
     },
     questsDone: new Set(),
     dayEvents: [],        // banners shown at the day summary
@@ -97,6 +99,17 @@ export function harvest(world, plotIndex) {
   if (crop.id === 'lantern-pumpkin') world.stats.harvestPumpkin += 1;
   if (crop.season === 'winter' && seasonForDay(world.day).id === 'winter') world.stats.harvestWinter += 1;
   world.stats.seasonsHarvested.add(crop.season);
+  // The season's Harvest Festival goal: harvest SEASON_GOAL_TARGET crops
+  // inside one season and the festival pays its bonus once that season.
+  world.stats.harvestedSeason += n;
+  const season = seasonForDay(world.day);
+  if (world.stats.harvestedSeason >= SEASON_GOAL_TARGET && world.stats.seasonGoalDone !== season.id) {
+    world.stats.seasonGoalDone = season.id;
+    world.coins += SEASON_GOAL_BONUS;
+    world.stats.coinsTotal += SEASON_GOAL_BONUS;
+    addLog(world, `${season.name} Harvest Festival complete! +${SEASON_GOAL_BONUS} coins.`);
+    addFloat(world, 640, 100, `★ ${season.name.toUpperCase()} FESTIVAL +${SEASON_GOAL_BONUS} coins`, '#7a5200');
+  }
   plot.fertility = Math.max(10, plot.fertility - 15);
   plot.crop = null;
   plot.growth = 0;
@@ -241,6 +254,11 @@ export function endDay(world) {
   world.stats.wateredDay = 0;
 
   world.day += 1;
+  // A new season starts a new Harvest Festival goal.
+  if (seasonForDay(world.day).id !== seasonForDay(world.day - 1).id) {
+    world.stats.harvestedSeason = 0;
+    events.push(`🌻 The ${seasonForDay(world.day).name} Harvest Festival begins — harvest ${SEASON_GOAL_TARGET} crops for +${SEASON_GOAL_BONUS} coins.`);
+  }
   if (world.day > TOTAL_DAYS && world.mode !== 'zen') {
     world.over = true;
     world.score = world.coins + Object.values(world.harvest).reduce((a, n) => a + n * 3, 0);
@@ -250,6 +268,18 @@ export function endDay(world) {
   world.weather = weatherForDay(world.day);
   world.dayEvents = events;
   return events;
+}
+
+// The current season's Harvest Festival goal, for the HUD.
+export function seasonGoal(world) {
+  const season = seasonForDay(world.day);
+  return {
+    season,
+    target: SEASON_GOAL_TARGET,
+    bonus: SEASON_GOAL_BONUS,
+    progress: Math.min(world.stats.harvestedSeason, SEASON_GOAL_TARGET),
+    done: world.stats.seasonGoalDone === season.id,
+  };
 }
 
 export function growingCount(world) {

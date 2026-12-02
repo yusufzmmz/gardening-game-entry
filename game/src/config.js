@@ -101,6 +101,11 @@ export const START_SEEDS = { 'springpea': 3, 'ruby-radish': 3, 'moon-lettuce': 2
 export const MARKET_EVERY_DAYS = 7; // market day every 7th day: bonus sell price
 export const MARKET_BONUS = 1.5;    // +50% on market days
 export const SEASON_BONUS = 1.25;   // +25% when a crop sells in its own season
+// One promise per season: the Harvest Festival. Harvest this many crops
+// inside one season and the festival pays a bonus — the goal the whole
+// garden is visibly working toward (see world.js seasonGoal).
+export const SEASON_GOAL_TARGET = 12; // crops harvested in one season
+export const SEASON_GOAL_BONUS = 25;  // coins paid when the goal is met
 
 // ---- Palette ---------------------------------------------------------------
 export const PALETTE = {

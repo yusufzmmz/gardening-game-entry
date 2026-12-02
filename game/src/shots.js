@@ -36,9 +36,11 @@ function seedWorld(world) {
   world.stats.coinsTotal = 148;
   // Staged quest progress, consistent with the log: 6 plots watered today,
   // 11 plots growing at once, one season harvested so far, 48 coins today.
+  // Summer Harvest Festival goal: 7 of 12 crops harvested this season.
   world.stats.wateredDay = 6;
   world.stats.coinsDay = 48;
   world.stats.growingAtOnce = 11;
+  world.stats.harvestedSeason = 7;
   world.stats.seasonsHarvested = new Set(['spring']);
 }
 
@@ -80,12 +82,14 @@ export function stageShot(name) {
     world.stats.wateredDay = 8;
     world.stats.coinsDay = 64;
     world.stats.growingAtOnce = 24;
+    world.stats.harvestedSeason = 11; // Summer Festival: one crop short
     world.stats.seasonsHarvested = new Set(['spring', 'summer', 'autumn']);
     ui.mouse = { x: 480, y: 240 };
     ui.hoverPlot = 1;
     world.floats.push({ x: 480, y: 220, text: 'HARVEST +4!', color: '#3f7d2c', t: 0.1 });
     world.floats.push({ x: 700, y: 300, text: '+12 coins', color: '#3f7d2c', t: 0.4 });
-    world.floats.push({ x: 900, y: 160, text: 'READY!', color: '#7a5200', t: 0.2 });
+    // No separate 'READY!' float here: the READY chips on the plots already
+    // say it, and a third float only covered a plant in the old shot.
     qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest'); qs.done.add('green-thumb');
     world.questsDone = new Set(qs.done);
     world.log = ['Harvested 4× Sun Tomato.', 'Harvested 3× Golden Corn.', 'Basket is full — sell it!'];
@@ -104,13 +108,15 @@ export function stageShot(name) {
     world.stats.coinsDay = 96;
     world.stats.soldMarket = 10;
     world.stats.growingAtOnce = 11;
+    world.stats.harvestedSeason = 12; // Summer Festival goal met today
+    world.stats.seasonGoalDone = 'summer';
     world.stats.seasonsHarvested = new Set(['spring', 'summer']);
     world.selectedTool = 'basket';
     ui.shopOpen = true;
     ui.mouse = { x: 640, y: 360 };
     qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest'); qs.done.add('market-day');
     world.questsDone = new Set(qs.done);
-    world.log = ['Market day! +50% on every sale.', 'Sold 10 crops for 96 coins.', 'Bought 2× Lantern Pumpkin seeds.'];
+    world.log = ['Market day! +50% on every sale.', 'Sold 10 crops for 96 coins.', 'Summer Harvest Festival complete! +25 coins.'];
   } else if (name === 'winter') {
     // Winter: frost kale + snow garlic, calendar on Winter, greenhouse bed.
     seedWorld(world);
@@ -130,6 +136,8 @@ export function stageShot(name) {
     world.stats.rainWatered = 8;
     world.stats.coinsDay = 30;
     world.stats.growingAtOnce = 11;
+    world.stats.harvestedSeason = 5; // Winter Festival in progress; Summer's is done
+    world.stats.seasonGoalDone = 'summer';
     world.stats.seasonsHarvested = new Set(['spring', 'summer', 'autumn', 'winter']);
     world.selectedTool = 'can';
     world.selectedCrop = 'frost-kale';

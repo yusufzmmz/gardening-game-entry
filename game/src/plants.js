@@ -29,16 +29,24 @@ function stem(ctx, x, y, h, color = '#3f7d2c') {
 export function drawPlant(ctx, cropId, stage, cx, baseY, s) {
   const crop = cropById(cropId);
   if (stage === 0) {
-    // Seed: two dots pressed into the soil.
+    // Seed: a visible soil mound with three pale seeds pressed in — the old
+    // two dark dots vanished on the dark soil and the plot read as empty.
+    ctx.fillStyle = '#8a6a44';
+    ctx.beginPath(); ctx.ellipse(cx, baseY - 2, s * 0.22, s * 0.07, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e8d9b8';
+    for (const dx of [-0.1, 0.02, 0.12]) {
+      ctx.beginPath(); ctx.arc(cx + dx * s, baseY - s * 0.06, s * 0.055, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.fillStyle = '#5d3d22';
-    ctx.beginPath(); ctx.arc(cx - s * 0.08, baseY - 2, s * 0.07, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(cx + s * 0.08, baseY - 3, s * 0.06, 0, Math.PI * 2); ctx.fill();
+    for (const dx of [-0.1, 0.02, 0.12]) {
+      ctx.beginPath(); ctx.arc(cx + dx * s, baseY - s * 0.06, s * 0.02, 0, Math.PI * 2); ctx.fill();
+    }
     return;
   }
   if (stage === 1) {
-    // Sprout: two fresh leaves.
-    leaf(ctx, cx, baseY, s * 0.42, -0.5, crop.sprout);
-    leaf(ctx, cx, baseY, s * 0.42, 0.5, crop.sprout);
+    // Sprout: two fresh leaves, larger than before so the stage reads.
+    leaf(ctx, cx, baseY, s * 0.55, -0.5, crop.sprout);
+    leaf(ctx, cx, baseY, s * 0.55, 0.5, crop.sprout);
     return;
   }
   if (stage === 2) {
@@ -106,8 +114,8 @@ export function drawPlant(ctx, cropId, stage, cx, baseY, s) {
       ctx.beginPath(); ctx.arc(cx - s * 0.12, baseY - s * 0.78, s * 0.1, 0, Math.PI * 2); ctx.fill();
     }
   }
-  // Ready sparkle.
+  // Ready sparkle, larger so a ready crop pops at thumbnail size.
   ctx.fillStyle = '#fff7ae';
-  ctx.font = `${Math.round(s * 0.28)}px sans-serif`;
+  ctx.font = `${Math.round(s * 0.36)}px sans-serif`;
   ctx.fillText('✦', cx + s * 0.3, baseY - s * 0.8);
 }
