@@ -31,6 +31,10 @@ function seedWorld(world) {
     'wine-beet': 4, 'frost-kale': 2, 'snow-garlic': 1, 'lantern-turnip': 3,
   };
   world.harvest = { 'ruby-radish': 6, 'springpea': 9, 'sun-tomato': 4 };
+  // The pantry starts with two cooked goods: the kitchen is already
+  // working by day 9, and every scene stages its own pantry below.
+  world.pantry = { 'sun-salsa': 2, 'cornbread': 1 };
+  world.stats.cooked = 3;
   world.stats.harvested = 19;
   world.stats.planted = 24;
   world.stats.coinsTotal = 148;
@@ -48,7 +52,7 @@ function seedWorld(world) {
 export function stageShot(name) {
   const world = newWorld('story');
   const qs = newQuestState();
-  const ui = { screen: 'game', shopOpen: false, daySummary: false, hoverPlot: -1, hoverMode: -1, mouse: { x: 640, y: 360 }, mouseInGarden: true };
+  const ui = { screen: 'game', shopOpen: false, kitchenOpen: false, daySummary: false, hoverPlot: -1, hoverMode: -1, mouse: { x: 640, y: 360 }, mouseInGarden: true };
 
   if (name === 'cover' || name === 'day' || !name) {
     // Cover: beds with crops at several stages, can in hand, inventory + calendar.
@@ -77,6 +81,8 @@ export function stageShot(name) {
     fillBed(world, 2, 'ember-carrot', [4, 4, 4, 4, 3.5, 4]);
     fillBed(world, 3, 'wine-beet', [3, 3, 3, 2.6, 3, 3]);
     world.harvest = { 'sun-tomato': 16, 'golden-corn': 9, 'ember-carrot': 12, 'wine-beet': 9 };
+    world.pantry = { 'sun-salsa': 2, 'cornbread': 1, 'pumpkin-pie': 1 };
+    world.stats.cooked = 4;
     world.selectedTool = 'basket';
     world.selectedCrop = 'golden-corn';
     world.stats.wateredDay = 8;
@@ -102,7 +108,11 @@ export function stageShot(name) {
     fillBed(world, 1, 'golden-corn', [5, 3.3, 5, 2.0, 4.1, 5]);
     fillBed(world, 2, 'lantern-pumpkin', [6, 4.4, 6, 3.0, 5.5, 6]);
     fillBed(world, 3, 'frost-kale', [4, 2.2, 3.8, 1.4, 2.9, 4]);
-    world.harvest = { 'sun-tomato': 12, 'golden-corn': 6, 'lantern-pumpkin': 4, 'ruby-radish': 8 };
+    world.harvest = { 'sun-tomato': 12, 'golden-corn': 6, 'lantern-pumpkin': 4, 'ruby-radish': 8, 'moon-lettuce': 5, 'wine-beet': 3, 'ember-carrot': 4, 'stone-cabbage': 2 };
+    // Kitchen open on market day: four of six recipes are cookable from
+    // this basket, two are short — the choice is visible, not staged full.
+    world.pantry = { 'sun-salsa': 2, 'cornbread': 2, 'pumpkin-pie': 1, 'carrot-soup': 1 };
+    world.stats.cooked = 6;
     world.coins = 212;
     world.stats.wateredDay = 5;
     world.stats.coinsDay = 96;
@@ -112,11 +122,11 @@ export function stageShot(name) {
     world.stats.seasonGoalDone = 'summer';
     world.stats.seasonsHarvested = new Set(['spring', 'summer']);
     world.selectedTool = 'basket';
-    ui.shopOpen = true;
+    ui.kitchenOpen = true;
     ui.mouse = { x: 640, y: 360 };
     qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest'); qs.done.add('market-day');
     world.questsDone = new Set(qs.done);
-    world.log = ['Market day! +50% on every sale.', 'Sold 10 crops for 96 coins.', 'Summer Harvest Festival complete! +25 coins.'];
+    world.log = ['Market day! +50% on every sale.', 'Cooked Golden Cornbread in the kitchen.', 'Summer Harvest Festival complete! +25 coins.'];
   } else if (name === 'winter') {
     // Winter: frost kale + snow garlic, calendar on Winter, greenhouse bed.
     seedWorld(world);
@@ -132,6 +142,8 @@ export function stageShot(name) {
     world.bedUpgrades[1].sprinkler = true;
     world.ownedTools.add('scarecrow'); world.ownedTools.add('sprinkler'); world.ownedTools.add('greenhouse');
     world.harvest = { 'frost-kale': 9, 'snow-garlic': 4, 'lantern-turnip': 6 };
+    world.pantry = { 'kale-salad': 1, 'turnip-pickles': 2 };
+    world.stats.cooked = 3;
     world.stats.wateredDay = 7;
     world.stats.rainWatered = 8;
     world.stats.coinsDay = 30;

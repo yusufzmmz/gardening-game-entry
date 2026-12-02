@@ -9,6 +9,7 @@ import {
 } from './config.js';
 import { seasonForDay, weatherForDay, isMarketDay, weatherInfo } from './weather.js';
 import { newPlot, growthPerDay, isReady, sellPrice } from './crops.js';
+import { recipeById, canCook } from './kitchen.js';
 import { mulberry32, rangeInt } from './random.js';
 
 export function newWorld(mode = 'story') {
@@ -20,6 +21,7 @@ export function newWorld(mode = 'story') {
     coins: START_COINS,
     seeds: { ...START_SEEDS },
     harvest: {},          // cropId -> count in the basket
+    pantry: {},          // recipeId -> cooked goods waiting to sell
     plots,
     bedUpgrades: Array.from({ length: BEDS }, () => ({ scarecrow: false, sprinkler: false, greenhouse: false })),
     ownedTools: new Set(['trowel', 'can', 'basket', 'hoe', 'compost']),
@@ -33,6 +35,7 @@ export function newWorld(mode = 'story') {
       coinsTotal: 0, growingAtOnce: 0, seasonsHarvested: new Set(),
       harvestedSeason: 0,   // crops harvested inside the current season
       seasonGoalDone: null, // season id whose Harvest Festival already paid
+      cooked: 0,            // goods cooked in the kitchen
     },
     questsDone: new Set(),
     dayEvents: [],        // banners shown at the day summary
@@ -171,6 +174,19 @@ export function buySeeds(world, cropId, n = 1) {
   return true;
 }
 
+// Cook one recipe from the harvest basket into the pantry. The basket
+// gives up the raw crops; the pantry gains a good worth ~30% more.
+// Returns the recipe cooked, or null when the basket is short.
+export function craft(world, recipeId) {
+  const recipe = recipeById(recipeId);
+  if (!recipe || !canCook(world, recipe)) return null;
+  for (const need of recipe.needs) world.harvest[need.crop] -= need.n;
+  world.pantry[recipe.id] = (world.pantry[recipe.id] ?? 0) + 1;
+  world.stats.cooked += 1;
+  addLog(world, `Cooked ${recipe.name} (+${recipe.sell}c when sold).`);
+  return recipe;
+}
+
 // Sell the whole harvest basket. Market days pay +50%.
 export function sellHarvest(world) {
   const market = isMarketDay(world.day);
@@ -183,12 +199,21 @@ export function sellHarvest(world) {
     count += n;
     world.harvest[cropId] = 0;
   }
-  if (count === 0) return 0;
+  // The pantry sells with the basket: cooked goods earn the same market
+  // bonus, which is why cooking before a market day pays best.
+  let goods = 0;
+  for (const [recipeId, n] of Object.entries(world.pantry)) {
+    if (n <= 0) continue;
+    total += Math.round(recipeById(recipeId).sell * (market ? 1.5 : 1)) * n;
+    goods += n;
+    world.pantry[recipeId] = 0;
+  }
+  if (count === 0 && goods === 0) return 0;
   world.coins += total;
   world.stats.coinsDay += total;
   world.stats.coinsTotal += total;
   if (market) world.stats.soldMarket += count;
-  addLog(world, `Sold ${count} crops for ${total} coins${market ? ' (market day!)' : ''}.`);
+  addLog(world, `Sold ${count} crops${goods > 0 ? ` + ${goods} cooked goods` : ''} for ${total} coins${market ? ' (market day!)' : ''}.`);
   return total;
 }
 

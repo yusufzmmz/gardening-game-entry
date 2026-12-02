@@ -8,6 +8,7 @@ import { VIEW_W, VIEW_H, PALETTE, TOOLS, CROPS, cropById, SEASONS, BEDS, PLOTS_P
 import { seasonForDay, dayInSeason, isMarketDay, weatherInfo, forecast, calendarDays } from './weather.js';
 import { stageOf, isReady, sellPrice, shopOrder } from './crops.js';
 import { bedOf, growingCount, readyCount, harvestValue, seasonGoal } from './world.js';
+import { RECIPES, recipeById, canCook, haveFor, rawValue, premiumPct, pantryValue, pantryCount } from './kitchen.js';
 import { questProgress, nextQuest } from './quests.js';
 import { drawPlant } from './plants.js';
 
@@ -25,7 +26,7 @@ export const PLOT_H = 92;
 
 export function plotRect(bed, slot) {
   const gx = LAYOUT.garden.x + 8;
-  const gy = LAYOUT.garden.y + 26 + bed * BED_H;
+  const gy = LAYOUT.garden.y + 32 + bed * BED_H;
   return { x: gx + slot * (PLOT_W + 6), y: gy, w: PLOT_W, h: PLOT_H };
 }
 
@@ -34,7 +35,7 @@ export function toolRect(i) {
 }
 
 export function seedRowRect(i) {
-  return { x: LAYOUT.left.x + 8, y: 96 + i * 26, w: LAYOUT.left.w - 16, h: 24 };
+  return { x: LAYOUT.left.x + 8, y: 96 + i * 24, w: LAYOUT.left.w - 16, h: 22 };
 }
 
 export function endDayRect() {
@@ -88,6 +89,7 @@ export function draw(ctx, world, qs, ui) {
   drawFloats(ctx, world);
   drawCursorTool(ctx, world, ui);
   if (ui.shopOpen) drawShop(ctx, world);
+  if (ui.kitchenOpen) drawKitchen(ctx, world);
   if (ui.daySummary) drawDaySummary(ctx, world, ui);
   if (world.over) drawGameOver(ctx, world, qs);
 }
@@ -161,30 +163,39 @@ function drawLeftPanel(ctx, world) {
     text(ctx, countText, r.x + r.w - 62 + 5, r.y + 16, 11, '#fffaf0', 'bold');
     text(ctx, `${crop.seedCost}c`, r.x + r.w - 8, r.y + 16, 11, PALETTE.muted, '', 'right');
   });
-  const hy = p.y + 96 + 12 * 26 + 8;
+  const hy = p.y + 96 + 12 * 24 + 8;
   text(ctx, '🧺 HARVEST BASKET', p.x + 10, hy, 13, PALETTE.ink, 'bold');
   let y = hy + 20;
-  let any = false;
-  for (const [id, n] of Object.entries(world.harvest)) {
-    if (n <= 0) continue;
-    any = true;
+  const entries = Object.entries(world.harvest).filter(([, n]) => n > 0);
+  if (entries.length === 0) { text(ctx, 'Empty — harvest a ripe crop.', p.x + 12, y, 12, PALETTE.muted); y += 16; }
+  for (const [id, n] of entries.slice(0, 3)) {
     const crop = cropById(id);
     text(ctx, `${crop.name} ×${n}`, p.x + 12, y, 12, PALETTE.ink);
     text(ctx, `${sellPrice(crop, world.day, isMarketDay(world.day)) * n}c`, p.x + p.w - 12, y, 12, PALETTE.gold, 'bold', 'right');
-    y += 18;
+    y += 16;
   }
-  if (!any) { text(ctx, 'Empty — harvest a ripe crop.', p.x + 12, y, 12, PALETTE.muted); y += 18; }
-  y += 6;
+  if (entries.length > 3) { text(ctx, `+${entries.length - 3} more crops`, p.x + 12, y, 11, PALETTE.muted); y += 16; }
+  y += 4;
   const value = harvestValue(world);
   ctx.fillStyle = '#fff3c4';
-  roundRect(ctx, p.x + 8, y, p.w - 16, 30, 8); ctx.fill();
-  text(ctx, `Basket value: ${value} coins  [S] Sell`, p.x + 14, y + 20, 12, PALETTE.ink, 'bold');
-  y += 44;
-  text(ctx, '📜 GARDEN LOG', p.x + 10, y, 13, PALETTE.ink, 'bold');
+  roundRect(ctx, p.x + 8, y, p.w - 16, 28, 8); ctx.fill();
+  text(ctx, `Basket value: ${value} coins  [S] Sell`, p.x + 14, y + 19, 12, PALETTE.ink, 'bold');
+  y += 36;
+  // 🍳 Pantry — the kitchen's cooked goods, visible in every screenshot:
+  // what was cooked, what it is worth, and the [K] key that opens the
+  // kitchen. The old garden log lived here; its lines duplicated floats
+  // and quest counters, while the pantry proves the second economy.
+  const pCount = pantryCount(world);
+  const pValue = pantryValue(world);
+  text(ctx, `🍳 PANTRY — ${pCount} goods · ${pValue}c`, p.x + 10, y, 13, PALETTE.ink, 'bold');
   y += 18;
-  for (const line of world.log.slice(0, 4)) {
-    text(ctx, line.length > 30 ? line.slice(0, 29) + '…' : line, p.x + 12, y, 11, PALETTE.muted);
-    y += 15;
+  const goods = Object.entries(world.pantry).filter(([, n]) => n > 0);
+  if (goods.length === 0) { text(ctx, 'Empty — cook in the Kitchen [K].', p.x + 12, y, 12, PALETTE.muted); y += 16; }
+  for (const [id, n] of goods.slice(0, 2)) {
+    const recipe = recipeById(id);
+    text(ctx, `${recipe.icon} ${recipe.name} ×${n}`, p.x + 12, y, 12, PALETTE.ink);
+    text(ctx, `${recipe.sell * n}c`, p.x + p.w - 12, y, 12, PALETTE.gold, 'bold', 'right');
+    y += 16;
   }
 }
 
@@ -207,7 +218,7 @@ function drawGarden(ctx, world, ui) {
   text(ctx, `${weatherInfo(world.weather).icon} ${season.name} ${dayInSeason(world.day)}/7 · ${marketText}${world.weather === 'rain' || world.weather === 'storm' ? ' · rain waters every plot' : ''}`, g.x + 10, g.y + 13, 11, season.dark, 'bold');
   for (let bed = 0; bed < BEDS; bed++) {
     const bedSeason = SEASONS[bed];
-    const gy = g.y + 26 + bed * BED_H;
+    const gy = g.y + 32 + bed * BED_H;
     ctx.fillStyle = PALETTE.bedWood;
     roundRect(ctx, g.x + 4, gy - 4, g.w - 8, PLOT_H + 16, 8); ctx.fill();
     text(ctx, `Bed ${bed + 1} · ${bedSeason.name} bed`, g.x + 12, gy - 2, 11, '#fffaf0', 'bold');
@@ -220,7 +231,7 @@ function drawGarden(ctx, world, ui) {
       drawPlot(ctx, world, bed * PLOTS_PER_BED + slot, plotRect(bed, slot), ui);
     }
   }
-  text(ctx, 'Click a plot with the selected tool · [Space] End day · [B] Seed shop · [S] Sell basket', g.x + 4, g.y + g.h - 6, 11, '#eaf7d8');
+  text(ctx, 'Click a plot with the selected tool · [Space] End day · [B] Shop · [K] Kitchen · [S] Sell', g.x + 4, g.y + g.h - 6, 11, '#eaf7d8');
 }
 
 function drawPlot(ctx, world, idx, r, ui) {
@@ -412,6 +423,31 @@ function drawShop(ctx, world) {
     text(ctx, `own ×${world.seeds[crop.id] ?? 0}`, x + w - 118, ry + 20, 11, PALETTE.muted, '', 'right');
   });
   text(ctx, 'Click a Buy button to buy one seed. In-season crops grow full speed and sell for +25%.', x + 14, y + h - 12, 12, PALETTE.muted);
+}
+
+function drawKitchen(ctx, world) {
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  const w = 560, h = 560, x = (VIEW_W - w) / 2, y = 80;
+  panel(ctx, x, y, w, h, `🍳 BLOOMWARD KITCHEN — cook the harvest  [K] close`);
+  text(ctx, 'Sell raw now, or cook for +30% — cooked goods earn the market-day +50% too.', x + 14, y + 34, 12, PALETTE.muted);
+  RECIPES.forEach((recipe, i) => {
+    const ry = y + 44 + i * 40;
+    const have = haveFor(world, recipe);
+    const ok = canCook(world, recipe);
+    text(ctx, recipe.icon, x + 20, ry + 16, 16, PALETTE.ink, '', 'center');
+    text(ctx, recipe.name, x + 42, ry + 14, 14, PALETTE.ink, 'bold');
+    const needText = have.map((n) => `${n.n}× ${n.name} (have ${n.have})`).join(' + ');
+    text(ctx, `${needText} → sells ${recipe.sell}c · raw ${rawValue(recipe)}c · +${premiumPct(recipe)}%`, x + 42, ry + 30, 11, ok ? '#3f7d2c' : PALETTE.muted);
+    ctx.fillStyle = ok ? '#3f7d2c' : '#b0a888';
+    roundRect(ctx, x + w - 110, ry, 96, 30, 8); ctx.fill();
+    text(ctx, ok ? 'Cook' : 'Need more', x + w - 62, ry + 20, 12, '#fffaf0', 'bold', 'center');
+    text(ctx, `own ×${world.pantry[recipe.id] ?? 0}`, x + w - 118, ry + 20, 11, PALETTE.muted, '', 'right');
+  });
+  const pv = pantryValue(world);
+  const pc = pantryCount(world);
+  text(ctx, `Pantry: ${pc} goods worth ${pv} coins — [S] sells basket + pantry together.`, x + 14, y + 44 + 6 * 40 + 8, 12, PALETTE.ink, 'bold');
+  text(ctx, 'Cook before a market day: the same +50% applies to every cooked good.', x + 14, y + h - 12, 12, PALETTE.muted);
 }
 
 function drawDaySummary(ctx, world, ui) {

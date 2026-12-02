@@ -35,15 +35,16 @@ export function attachInput(input, canvas) {
   window.addEventListener('keyup', (e) => input.keys.delete(e.key.toLowerCase()));
 }
 
-// Drain one frame of key presses: returns { tool, crop, endDay, sell, mode }.
+// Drain one frame of key presses: returns { tool, crop, endDay, sell, shop, kitchen }.
 export function drainKeys(input, world) {
-  const out = { tool: null, crop: null, endDay: false, sell: false, shop: false };
+  const out = { tool: null, crop: null, endDay: false, sell: false, shop: false, kitchen: false };
   for (const k of input.pressed) {
     const tool = TOOLS.find((t) => t.key === k);
     if (tool && world.ownedTools.has(tool.id)) out.tool = tool.id;
     if (k === ' ') out.endDay = true;
     if (k === 's') out.sell = true;
     if (k === 'b') out.shop = true;
+    if (k === 'k') out.kitchen = true;
     if (k === 'arrowright' || k === 'arrowleft') {
       const idx = CROPS.findIndex((c) => c.id === world.selectedCrop);
       const next = (idx + (k === 'arrowright' ? 1 : CROPS.length - 1)) % CROPS.length;

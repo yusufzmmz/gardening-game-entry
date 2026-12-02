@@ -3,7 +3,7 @@
 // weather, quests and modes. Nothing here runs; the other modules read it.
 
 export const GAME_NAME = 'Bloomward';
-export const GAME_TAGLINE = '12 crops · 24 beds · 4 seasons · 12 quests · 3 modes';
+export const GAME_TAGLINE = '12 crops · 6 recipes · 24 beds · 4 seasons · 12 quests · 3 modes';
 
 // Canvas size the game is drawn at (the screenshots are 1280x720).
 export const VIEW_W = 1280;
