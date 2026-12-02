@@ -3,13 +3,14 @@
 // verbs a click or key triggers. Drawing lives in render.js.
 
 import { VIEW_W, VIEW_H, TOOLS, CROPS, cropById, BEDS, PLOTS_PER_BED, MODES } from './config.js';
-import { newWorld, plant, water, harvest, till, compost, clearPest, buyTool, buySeeds, buyBedUpgrade, installHive, sellHarvest, craft, endDay, plotAt, bedOf } from './world.js';
+import { newWorld, plant, water, harvest, till, compost, clearPest, buyTool, buySeeds, buyBedUpgrade, installHive, sellHarvest, craft, deliverOrder, endDay, plotAt, bedOf } from './world.js';
 import { RECIPES } from './kitchen.js';
+import { ORDERS } from './orders.js';
 import { hiveActive } from './apiary.js';
 import { newQuestState, updateQuests } from './quests.js';
 import { newInput, attachInput, drainKeys, takeClick } from './input.js';
 import { newAudio, sfx } from './audio.js';
-import { draw, LAYOUT, plotRect, toolRect, seedRowRect, endDayRect, apiaryInstallRect } from './render.js';
+import { draw, LAYOUT, plotRect, toolRect, seedRowRect, endDayRect, apiaryInstallRect, ordersDeliverRect } from './render.js';
 import { stageShot } from './shots.js';
 import { shopOrder } from './crops.js';
 import { seasonForDay } from './weather.js';
@@ -38,7 +39,7 @@ if (shotName) {
 } else {
   world = newWorld('story');
   qs = newQuestState();
-  ui = { screen: 'title', shopOpen: false, kitchenOpen: false, apiaryOpen: false, daySummary: false, hoverPlot: -1, hoverMode: -1, mouse: { x: 640, y: 360 }, mouseInGarden: false };
+  ui = { screen: 'title', shopOpen: false, kitchenOpen: false, apiaryOpen: false, ordersOpen: false, daySummary: false, hoverPlot: -1, hoverMode: -1, mouse: { x: 640, y: 360 }, mouseInGarden: false };
   requestAnimationFrame(frame);
 }
 
@@ -100,9 +101,10 @@ function step(dt) {
     }
   }
   if (keys.crop) { world.selectedCrop = keys.crop; sfx.click(audio); }
-  if (keys.shop) { ui.shopOpen = !ui.shopOpen; ui.kitchenOpen = false; ui.apiaryOpen = false; sfx.click(audio); }
-  if (keys.kitchen) { ui.kitchenOpen = !ui.kitchenOpen; ui.shopOpen = false; ui.apiaryOpen = false; sfx.click(audio); }
-  if (keys.apiary) { ui.apiaryOpen = !ui.apiaryOpen; ui.shopOpen = false; ui.kitchenOpen = false; sfx.click(audio); }
+  if (keys.shop) { ui.shopOpen = !ui.shopOpen; ui.kitchenOpen = false; ui.apiaryOpen = false; ui.ordersOpen = false; sfx.click(audio); }
+  if (keys.kitchen) { ui.kitchenOpen = !ui.kitchenOpen; ui.shopOpen = false; ui.apiaryOpen = false; ui.ordersOpen = false; sfx.click(audio); }
+  if (keys.apiary) { ui.apiaryOpen = !ui.apiaryOpen; ui.shopOpen = false; ui.kitchenOpen = false; ui.ordersOpen = false; sfx.click(audio); }
+  if (keys.orders) { ui.ordersOpen = !ui.ordersOpen; ui.shopOpen = false; ui.kitchenOpen = false; ui.apiaryOpen = false; sfx.click(audio); }
   if (keys.sell) { sellBasket(); }
   if (keys.endDay) { doEndDay(); }
   if (rawPressed.includes('r') && world.over) { restart(); }
@@ -127,6 +129,7 @@ function startGame(modeIndex) {
   ui.shopOpen = false;
   ui.kitchenOpen = false;
   ui.apiaryOpen = false;
+  ui.ordersOpen = false;
   ui.daySummary = false;
   sfx.quest(audio);
 }
@@ -138,6 +141,7 @@ function restart() {
   ui.shopOpen = false;
   ui.kitchenOpen = false;
   ui.apiaryOpen = false;
+  ui.ordersOpen = false;
   ui.daySummary = false;
 }
 
@@ -158,6 +162,7 @@ function doEndDay() {
   ui.shopOpen = false;
   ui.kitchenOpen = false;
   ui.apiaryOpen = false;
+  ui.ordersOpen = false;
   sfx.click(audio);
 }
 
@@ -214,6 +219,23 @@ function handleClick(x, y) {
       }
     }
     ui.apiaryOpen = false;
+    return;
+  }
+
+  if (ui.ordersOpen) {
+    // Orders rows: deliver buttons (row geometry matches drawOrders).
+    for (let i = 0; i < ORDERS.length; i++) {
+      const r = ordersDeliverRect(i);
+      if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+        const done = deliverOrder(world, ORDERS[i].id);
+        if (done) {
+          sfx.coin(audio);
+          world.floats.push({ x: 640, y: 100, text: done.late ? `📜 Late delivery +${done.pay}c` : `📜 Order filled! +${done.pay}c`, color: '#7a5200', t: 0 });
+        } else { sfx.error(audio); }
+        return;
+      }
+    }
+    ui.ordersOpen = false;
     return;
   }
 

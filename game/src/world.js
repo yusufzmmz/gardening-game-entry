@@ -11,6 +11,7 @@ import { seasonForDay, weatherForDay, isMarketDay, weatherInfo } from './weather
 import { newPlot, growthPerDay, isReady, sellPrice } from './crops.js';
 import { recipeById, canCook } from './kitchen.js';
 import { hiveActive, honeyValue, HIVE_COST, HONEY_SELL, HONEY_EVERY_DAYS } from './apiary.js';
+import { orderById, canDeliver, orderPay, haveForOrder } from './orders.js';
 import { mulberry32, rangeInt } from './random.js';
 
 export function newWorld(mode = 'story') {
@@ -24,6 +25,7 @@ export function newWorld(mode = 'story') {
     harvest: {},          // cropId -> count in the basket
     pantry: {},          // recipeId -> cooked goods waiting to sell
     honey: 0,            // jars of Wildflower Honey from the apiary
+    orders: {},          // orderId -> day it was delivered to the village
     plots,
     bedUpgrades: Array.from({ length: BEDS }, () => ({ scarecrow: false, sprinkler: false, greenhouse: false, hive: false, hiveTimer: 0 })),
     ownedTools: new Set(['trowel', 'can', 'basket', 'hoe', 'compost']),
@@ -43,6 +45,8 @@ export function newWorld(mode = 'story') {
       honeySold: 0,         // jars of honey sold
       honeyCooked: 0,       // honey recipes cooked
       pollinated: 0,        // crops harvested with the bees' +1 yield
+      ordersDone: 0,        // village orders delivered
+      ordersEarned: 0,      // coins the village paid for orders
     },
     questsDone: new Set(),
     dayEvents: [],        // banners shown at the day summary
@@ -214,6 +218,29 @@ export function craft(world, recipeId) {
   if (recipe.needs.some((n) => n.honey)) world.stats.honeyCooked += 1;
   addLog(world, `Cooked ${recipe.name} (+${recipe.sell}c when sold).`);
   return recipe;
+}
+
+// Deliver a village order: the basket, pantry and honey jars give up
+// the goods, the village pays the reward — full on time, half late.
+// One delivery per order; the board is the garden's promise to the
+// village. Returns the delivery, or null when the garden is short.
+export function deliverOrder(world, orderId) {
+  const order = orderById(orderId);
+  if (!order || !canDeliver(world, order)) return null;
+  for (const want of haveForOrder(world, order)) {
+    if (want.honey) world.honey -= want.honey;
+    else if (want.recipe) world.pantry[want.recipe] -= want.n;
+    else world.harvest[want.crop] -= want.n;
+  }
+  const pay = orderPay(world, order);
+  const late = world.day > order.dueDay;
+  world.orders[orderId] = world.day;
+  world.coins += pay;
+  world.stats.coinsTotal += pay;
+  world.stats.ordersDone += 1;
+  world.stats.ordersEarned += pay;
+  addLog(world, `Delivered ${order.villager}'s order${late ? ' (late)' : ''} — +${pay} coins.`);
+  return { order, pay, late };
 }
 
 // Sell the whole harvest basket, the pantry and the honey jars.

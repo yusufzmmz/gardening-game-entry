@@ -43,6 +43,12 @@ function seedWorld(world) {
   world.stats.hives = 1;
   world.stats.honeyMade = 2;
   world.stats.pollinated = 4;
+  // The village orders are already working by day 9: Pip the Carter's
+  // order went out on Day 7 (+85c). Mira the Baker is next — the pantry
+  // holds her salsa, but only one of her two cornbreads so far.
+  world.orders = { 'pip-carter': 7 };
+  world.stats.ordersDone = 1;
+  world.stats.ordersEarned = 85;
   world.stats.harvested = 19;
   world.stats.planted = 24;
   world.stats.coinsTotal = 148;
@@ -60,7 +66,7 @@ function seedWorld(world) {
 export function stageShot(name) {
   const world = newWorld('story');
   const qs = newQuestState();
-  const ui = { screen: 'game', shopOpen: false, kitchenOpen: false, apiaryOpen: false, daySummary: false, hoverPlot: -1, hoverMode: -1, mouse: { x: 640, y: 360 }, mouseInGarden: true };
+  const ui = { screen: 'game', shopOpen: false, kitchenOpen: false, apiaryOpen: false, ordersOpen: false, daySummary: false, hoverPlot: -1, hoverMode: -1, mouse: { x: 640, y: 360 }, mouseInGarden: true };
 
   if (name === 'cover' || name === 'day' || !name) {
     // Cover: beds with crops at several stages, can in hand, inventory + calendar.
@@ -99,6 +105,12 @@ export function stageShot(name) {
     world.stats.hives = 2;
     world.stats.honeyMade = 3;
     world.stats.pollinated = 8;
+    // Mira's order went out on Day 12 (+145c) — the harvest paid for the
+    // village table. Old Tomas is next: one pumpkin pie in the pantry,
+    // one still to cook, due today.
+    world.orders = { 'pip-carter': 7, 'mira-baker': 12 };
+    world.stats.ordersDone = 2;
+    world.stats.ordersEarned = 230;
     world.selectedTool = 'basket';
     world.selectedCrop = 'golden-corn';
     world.stats.wateredDay = 8;
@@ -111,6 +123,7 @@ export function stageShot(name) {
     world.floats.push({ x: 480, y: 220, text: 'HARVEST +4!', color: '#3f7d2c', t: 0.1 });
     world.floats.push({ x: 700, y: 300, text: '+12 coins', color: '#3f7d2c', t: 0.4 });
     world.floats.push({ x: 900, y: 240, text: '🐝 Pollinated +1!', color: '#7a5200', t: 0.2 });
+    world.floats.push({ x: 640, y: 120, text: '📜 Order filled! +145c', color: '#7a5200', t: 0.3 });
     // No separate 'READY!' float here: the READY chips on the plots already
     // say it, and a third float only covered a plant in the old shot.
     qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest'); qs.done.add('green-thumb'); qs.done.add('first-hive'); qs.done.add('pollinator');
@@ -137,6 +150,11 @@ export function stageShot(name) {
     world.stats.hives = 2;
     world.stats.honeyMade = 4;
     world.stats.pollinated = 9;
+    // Mira's order went out on Day 12 (+145c); Old Tomas is next, one
+    // pumpkin pie short, due today — the kitchen is open to finish it.
+    world.orders = { 'pip-carter': 7, 'mira-baker': 12 };
+    world.stats.ordersDone = 2;
+    world.stats.ordersEarned = 230;
     world.coins = 212;
     world.stats.wateredDay = 5;
     world.stats.coinsDay = 96;
@@ -172,6 +190,14 @@ export function stageShot(name) {
     world.stats.hives = 2;
     world.stats.honeyMade = 3;
     world.stats.pollinated = 7;
+    // The orders board is open on this scene: Pip, Mira and Old Tomas
+    // all delivered (Tomas on Day 14, +105c). Fern the Herbalist is
+    // next — two of her three honey jars in hand, but her Day 21 due
+    // date has passed, so the board shows the late pay.
+    world.orders = { 'pip-carter': 7, 'mira-baker': 12, 'old-tomas': 14 };
+    world.stats.ordersDone = 3;
+    world.stats.ordersEarned = 335;
+    ui.ordersOpen = true;
     world.ownedTools.add('scarecrow'); world.ownedTools.add('sprinkler'); world.ownedTools.add('greenhouse');
     world.harvest = { 'frost-kale': 9, 'snow-garlic': 4, 'lantern-turnip': 6 };
     world.pantry = { 'kale-salad': 1, 'turnip-pickles': 2 };

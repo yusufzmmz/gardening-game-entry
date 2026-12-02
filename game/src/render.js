@@ -10,6 +10,7 @@ import { stageOf, isReady, sellPrice, shopOrder } from './crops.js';
 import { bedOf, growingCount, readyCount, harvestValue, seasonGoal } from './world.js';
 import { RECIPES, recipeById, canCook, haveFor, rawValue, premiumPct, pantryValue, pantryCount } from './kitchen.js';
 import { hiveActive, hiveCount, activeHiveCount, honeyValue, HIVE_COST, HONEY_EVERY_DAYS } from './apiary.js';
+import { ORDERS, haveForOrder, orderGoodsMet, canDeliver, orderPay, orderReward, orderLatePay, orderIsLate, nextOrder, ordersDoneCount, ordersEarned } from './orders.js';
 import { questProgress, nextQuest } from './quests.js';
 import { drawPlant } from './plants.js';
 
@@ -98,6 +99,7 @@ export function draw(ctx, world, qs, ui) {
   if (ui.shopOpen) drawShop(ctx, world);
   if (ui.kitchenOpen) drawKitchen(ctx, world);
   if (ui.apiaryOpen) drawApiary(ctx, world);
+  if (ui.ordersOpen) drawOrders(ctx, world);
   if (ui.daySummary) drawDaySummary(ctx, world, ui);
   if (world.over) drawGameOver(ctx, world, qs);
 }
@@ -110,9 +112,9 @@ function drawTitle(ctx, ui) {
   text(ctx, '🌱', 640, 195, 90, '#3f7d2c', 'bold', 'center');
   text(ctx, 'BLOOMWARD', 640, 300, 64, '#fffaf0', 'bold', 'center');
   text(ctx, GAME_TAGLINE, 640, 340, 20, '#eaf7d8', '', 'center');
-  text(ctx, 'Plant it. Water it. Watch it grow. Sell it on market day.', 640, 372, 16, '#eaf7d8', '', 'center');
+  text(ctx, 'Plant it. Water it. Cook it. Feed the village before the fair.', 640, 372, 16, '#eaf7d8', '', 'center');
   const modes = [
-    ['1', 'Season Story', '28 days · 4 seasons · 12 quests · earn 500 coins'],
+    ['1', 'Season Story', '28 days · 4 seasons · 16 quests · earn 500 coins'],
     ['2', 'Timed Harvest', '7 days · every coin counts · chase the best score'],
     ['3', 'Zen Sandbox', 'No clock · no quests · just the garden'],
   ];
@@ -248,7 +250,7 @@ function drawGarden(ctx, world, ui) {
     }
     if (up.hive) drawHive(ctx, world, bed, gy);
   }
-  text(ctx, 'Click a plot with the selected tool · [Space] End day · [B] Shop · [K] Kitchen · [H] Apiary · [S] Sell', g.x + 4, g.y + g.h - 6, 11, '#eaf7d8');
+  text(ctx, 'Click a plot with the selected tool · [Space] End day · [B] Shop · [K] Kitchen · [H] Apiary · [O] Orders · [S] Sell', g.x + 4, g.y + g.h - 6, 11, '#eaf7d8');
 }
 
 // The beehive at the right end of its bed, with its bees out working when
@@ -338,9 +340,7 @@ function drawRightPanel(ctx, world, qs) {
   text(ctx, `Today: Day ${world.day} · ${seasonForDay(world.day).name} ${dayInSeason(world.day)}/7`, p.x + 10, y, 12, PALETTE.ink, 'bold');
   y += 18;
   text(ctx, 'Forecast: ' + forecast(world.day).map((f) => `D${f.day} ${weatherInfo(f.weather).icon}`).join('  '), p.x + 10, y, 12, PALETTE.muted);
-  y += 10;
-  text(ctx, '★ = market day (+50% sell)   🎃🏠💧 = bed upgrades', p.x + 10, y + 14, 10, PALETTE.muted);
-  y += 34;
+  y += 24;
   // 🌻 Season Harvest Festival — the garden's one visible promise: harvest
   // the season's target and the festival pays. Progress bar + numbers so the
   // goal reads at a glance, in every screenshot.
@@ -352,12 +352,28 @@ function drawRightPanel(ctx, world, qs) {
   ctx.fillStyle = goal.done ? '#3f7d2c' : '#e8a100';
   roundRect(ctx, p.x + 10, y + 6, bw * (goal.progress / goal.target), 10, 5); ctx.fill();
   text(ctx, goal.done ? `★ GOAL DONE — +${goal.bonus} coins earned` : `${goal.progress}/${goal.target} crops · +${goal.bonus} coins when done`, p.x + 10, y + 30, 11, goal.done ? '#3f7d2c' : PALETTE.ink, 'bold');
-  y += 52;
+  y += 48;
+  // 📜 Village Orders — the garden's one promise: feed the village.
+  // One line of progress in every screenshot; the full board opens
+  // with [O]. The next order's goods, pay and deadline are the decision
+  // the whole garden is working toward.
+  const doneOrders = ordersDoneCount(world);
+  const next = nextOrder(world);
+  text(ctx, `📜 VILLAGE ORDERS — ${doneOrders}/6 filled`, p.x + 10, y, 12, PALETTE.ink, 'bold');
+  if (next) {
+    const met = orderGoodsMet(world, next);
+    const late = orderIsLate(world, next);
+    const pay = orderPay(world, next);
+    text(ctx, `Next: ${next.short} · ${met}/${next.wants.length} goods · ${pay}c${late ? ' (late)' : ` by D${next.dueDay}`}`, p.x + 10, y + 18, 11, late ? '#c0392b' : PALETTE.ink);
+  } else {
+    text(ctx, '★ All orders filled — the village is fed!', p.x + 10, y + 18, 11, '#3f7d2c', 'bold');
+  }
+  y += 40;
   text(ctx, `🏆 QUESTS — ${QUESTS.length} to complete`, p.x + 10, y, 13, PALETTE.ink, 'bold');
   y += 6;
   const list = questProgress(world, qs);
   for (const q of list) {
-    y += 15;
+    y += 14;
     text(ctx, q.done ? '✅' : '⬜', p.x + 10, y, 11);
     text(ctx, q.name, p.x + 30, y, 11, q.done ? PALETTE.muted : PALETTE.ink, q.done ? '' : 'bold');
     text(ctx, `${q.progress}/${q.target}`, p.x + p.w - 10, y, 11, q.done ? '#3f7d2c' : PALETTE.muted, '', 'right');
@@ -530,6 +546,44 @@ function drawApiary(ctx, world) {
   text(ctx, 'Honey also sweetens the kitchen: two recipes cook with it for +33%.', x + 14, y + h - 12, 12, PALETTE.muted);
 }
 
+// The Village Orders overlay's per-order Deliver button, shared with main.js hit-testing.
+export function ordersDeliverRect(i) {
+  const x = (VIEW_W - 560) / 2;
+  return { x: x + 560 - 140, y: 80 + 70 + i * 62 + 8, w: 126, h: 30 };
+}
+
+function drawOrders(ctx, world) {
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  const w = 560, h = 560, x = (VIEW_W - w) / 2, y = 80;
+  panel(ctx, x, y, w, h, '📜 VILLAGE ORDERS — feed the village  [O] close');
+  text(ctx, 'Deliver what the village asked for — on time pays full, late pays half.', x + 14, y + 34, 12, PALETTE.muted);
+  text(ctx, 'Crops come from the basket, dishes from the pantry, honey from the jars.', x + 14, y + 52, 12, PALETTE.muted);
+  ORDERS.forEach((order, i) => {
+    const ry = y + 70 + i * 62;
+    const doneDay = (world.orders ?? {})[order.id];
+    const have = haveForOrder(world, order);
+    const ok = canDeliver(world, order);
+    const late = orderIsLate(world, order);
+    text(ctx, `${order.villager} · Due Day ${order.dueDay}`, x + 14, ry + 14, 14, PALETTE.ink, 'bold');
+    const wantText = have.map((n) => `${n.n}× ${n.name} (have ${n.have})`).join(' + ');
+    text(ctx, wantText, x + 14, ry + 32, 11, ok ? '#3f7d2c' : PALETTE.muted);
+    text(ctx, order.blurb, x + 14, ry + 48, 11, PALETTE.muted);
+    if (doneDay != null) {
+      text(ctx, `✓ Delivered Day ${doneDay}`, x + w - 77, ry + 20, 12, '#3f7d2c', 'bold', 'center');
+    } else {
+      const r = ordersDeliverRect(i);
+      ctx.fillStyle = ok ? '#3f7d2c' : '#b0a888';
+      roundRect(ctx, r.x, r.y, r.w, r.h, 8); ctx.fill();
+      text(ctx, ok ? `Deliver ${orderPay(world, order)}c` : 'Need more', r.x + r.w / 2, r.y + 20, 12, '#fffaf0', 'bold', 'center');
+      text(ctx, `${orderReward(order)}c${late ? ` · late ${orderLatePay(order)}c` : ''}`, x + w - 77, ry + 48, 11, late ? '#c0392b' : PALETTE.muted, 'center');
+    }
+  });
+  const hy = y + 70 + ORDERS.length * 62 + 8;
+  text(ctx, `Orders filled: ${ordersDoneCount(world)}/6 · earned ${ordersEarned(world)} coins from the village so far.`, x + 14, hy, 12, PALETTE.ink, 'bold');
+  text(ctx, 'Fill the fair order by Day 28 — six warm bowls close the season.', x + 14, y + h - 12, 12, PALETTE.muted);
+}
+
 function drawDaySummary(ctx, world, ui) {
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -554,6 +608,7 @@ function drawGameOver(ctx, world, qs) {
   let yy = y + 52;
   text(ctx, `Final coins: ${world.coins}  ·  Crops harvested: ${world.stats.harvested}`, x + 24, yy, 16, PALETTE.ink, 'bold'); yy += 30;
   text(ctx, `Quests completed: ${qs.done.size} / ${QUESTS.length}`, x + 24, yy, 16, PALETTE.ink, 'bold'); yy += 30;
+  text(ctx, `Village orders filled: ${ordersDoneCount(world)} / 6 · ${ordersEarned(world)} coins earned`, x + 24, yy, 16, PALETTE.ink, 'bold'); yy += 30;
   text(ctx, `Score: ${world.score}`, x + 24, yy, 16, '#3f7d2c', 'bold'); yy += 40;
   text(ctx, world.coins >= 500 ? '★ Master Gardener! 500 coins earned.' : 'The garden keeps growing — play Zen Sandbox for more.', x + 24, yy, 14, PALETTE.muted);
   yy += 40;
