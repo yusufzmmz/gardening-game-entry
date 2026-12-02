@@ -35,6 +35,14 @@ function seedWorld(world) {
   // working by day 9, and every scene stages its own pantry below.
   world.pantry = { 'sun-salsa': 2, 'cornbread': 1 };
   world.stats.cooked = 3;
+  // The apiary is already working by day 9: one hive on Bed 1, its bed in
+  // bloom, two jars of honey in stock, four pollinated crops harvested.
+  world.bedUpgrades[0].hive = true;
+  world.bedUpgrades[0].hiveTimer = 1;
+  world.honey = 2;
+  world.stats.hives = 1;
+  world.stats.honeyMade = 2;
+  world.stats.pollinated = 4;
   world.stats.harvested = 19;
   world.stats.planted = 24;
   world.stats.coinsTotal = 148;
@@ -52,7 +60,7 @@ function seedWorld(world) {
 export function stageShot(name) {
   const world = newWorld('story');
   const qs = newQuestState();
-  const ui = { screen: 'game', shopOpen: false, kitchenOpen: false, daySummary: false, hoverPlot: -1, hoverMode: -1, mouse: { x: 640, y: 360 }, mouseInGarden: true };
+  const ui = { screen: 'game', shopOpen: false, kitchenOpen: false, apiaryOpen: false, daySummary: false, hoverPlot: -1, hoverMode: -1, mouse: { x: 640, y: 360 }, mouseInGarden: true };
 
   if (name === 'cover' || name === 'day' || !name) {
     // Cover: beds with crops at several stages, can in hand, inventory + calendar.
@@ -68,7 +76,8 @@ export function stageShot(name) {
     ui.hoverPlot = 8;
     world.floats.push({ x: 560, y: 280, text: 'WATERED!', color: '#2c6aa8', t: 0.2 });
     world.floats.push({ x: 820, y: 180, text: '+24 coins', color: '#3f7d2c', t: 0.3 });
-    qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest');
+    world.floats.push({ x: 700, y: 140, text: '🐝 Pollinated +1!', color: '#7a5200', t: 0.1 });
+    qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest'); qs.done.add('first-hive');
     world.questsDone = new Set(qs.done);
     world.log = ['Planted Sun Tomato.', 'Watered 6 plots.', 'Harvested 4× Ruby Radish.', 'Market day tomorrow!'];
   } else if (name === 'harvest') {
@@ -83,6 +92,13 @@ export function stageShot(name) {
     world.harvest = { 'sun-tomato': 16, 'golden-corn': 9, 'ember-carrot': 12, 'wine-beet': 9 };
     world.pantry = { 'sun-salsa': 2, 'cornbread': 1, 'pumpkin-pie': 1 };
     world.stats.cooked = 4;
+    // A second hive on Bed 2 (golden corn in bloom) — three jars of honey.
+    world.bedUpgrades[1].hive = true;
+    world.bedUpgrades[1].hiveTimer = 0;
+    world.honey = 3;
+    world.stats.hives = 2;
+    world.stats.honeyMade = 3;
+    world.stats.pollinated = 8;
     world.selectedTool = 'basket';
     world.selectedCrop = 'golden-corn';
     world.stats.wateredDay = 8;
@@ -94,9 +110,10 @@ export function stageShot(name) {
     ui.hoverPlot = 1;
     world.floats.push({ x: 480, y: 220, text: 'HARVEST +4!', color: '#3f7d2c', t: 0.1 });
     world.floats.push({ x: 700, y: 300, text: '+12 coins', color: '#3f7d2c', t: 0.4 });
+    world.floats.push({ x: 900, y: 240, text: '🐝 Pollinated +1!', color: '#7a5200', t: 0.2 });
     // No separate 'READY!' float here: the READY chips on the plots already
     // say it, and a third float only covered a plant in the old shot.
-    qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest'); qs.done.add('green-thumb');
+    qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest'); qs.done.add('green-thumb'); qs.done.add('first-hive'); qs.done.add('pollinator');
     world.questsDone = new Set(qs.done);
     world.log = ['Harvested 4× Sun Tomato.', 'Harvested 3× Golden Corn.', 'Basket is full — sell it!'];
   } else if (name === 'market') {
@@ -109,10 +126,17 @@ export function stageShot(name) {
     fillBed(world, 2, 'lantern-pumpkin', [6, 4.4, 6, 3.0, 5.5, 6]);
     fillBed(world, 3, 'frost-kale', [4, 2.2, 3.8, 1.4, 2.9, 4]);
     world.harvest = { 'sun-tomato': 12, 'golden-corn': 6, 'lantern-pumpkin': 4, 'ruby-radish': 8, 'moon-lettuce': 5, 'wine-beet': 3, 'ember-carrot': 4, 'stone-cabbage': 2 };
-    // Kitchen open on market day: four of six recipes are cookable from
+    // Kitchen open on market day: six of eight recipes are cookable from
     // this basket, two are short — the choice is visible, not staged full.
+    // The two honey recipes are cookable too: 3 jars of honey in stock.
     world.pantry = { 'sun-salsa': 2, 'cornbread': 2, 'pumpkin-pie': 1, 'carrot-soup': 1 };
     world.stats.cooked = 6;
+    world.bedUpgrades[2].hive = true;
+    world.bedUpgrades[2].hiveTimer = 1;
+    world.honey = 3;
+    world.stats.hives = 2;
+    world.stats.honeyMade = 4;
+    world.stats.pollinated = 9;
     world.coins = 212;
     world.stats.wateredDay = 5;
     world.stats.coinsDay = 96;
@@ -124,7 +148,7 @@ export function stageShot(name) {
     world.selectedTool = 'basket';
     ui.kitchenOpen = true;
     ui.mouse = { x: 640, y: 360 };
-    qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest'); qs.done.add('market-day');
+    qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest'); qs.done.add('market-day'); qs.done.add('first-hive'); qs.done.add('honey-harvest'); qs.done.add('pollinator');
     world.questsDone = new Set(qs.done);
     world.log = ['Market day! +50% on every sale.', 'Cooked Golden Cornbread in the kitchen.', 'Summer Harvest Festival complete! +25 coins.'];
   } else if (name === 'winter') {
@@ -140,6 +164,14 @@ export function stageShot(name) {
     world.bedUpgrades[3].greenhouse = true;
     world.bedUpgrades[0].scarecrow = true;
     world.bedUpgrades[1].sprinkler = true;
+    // A hive on the greenhouse bed (Bed 4) keeps working through winter:
+    // summer crops in bloom under glass, bees still humming.
+    world.bedUpgrades[3].hive = true;
+    world.bedUpgrades[3].hiveTimer = 0;
+    world.honey = 2;
+    world.stats.hives = 2;
+    world.stats.honeyMade = 3;
+    world.stats.pollinated = 7;
     world.ownedTools.add('scarecrow'); world.ownedTools.add('sprinkler'); world.ownedTools.add('greenhouse');
     world.harvest = { 'frost-kale': 9, 'snow-garlic': 4, 'lantern-turnip': 6 };
     world.pantry = { 'kale-salad': 1, 'turnip-pickles': 2 };
@@ -156,11 +188,16 @@ export function stageShot(name) {
     ui.mouse = { x: 420, y: 200 };
     ui.hoverPlot = 2;
     world.floats.push({ x: 420, y: 180, text: 'WATERED!', color: '#2c6aa8', t: 0.2 });
-    qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest'); qs.done.add('winter-keeper'); qs.done.add('pest-patrol'); qs.done.add('rain-saver'); qs.done.add('four-feast');
+    world.floats.push({ x: 880, y: 500, text: '🐝 +1 Honey', color: '#7a5200', t: 0.1 });
+    qs.done.add('first-sprout'); qs.done.add('first-water'); qs.done.add('first-harvest'); qs.done.add('winter-keeper'); qs.done.add('pest-patrol'); qs.done.add('rain-saver'); qs.done.add('four-feast'); qs.done.add('first-hive'); qs.done.add('honey-harvest'); qs.done.add('pollinator');
     world.questsDone = new Set(qs.done);
     world.log = ['Winter rain waters every plot.', 'Frost Kale ready in the greenhouse bed.', 'Snow Garlic growing strong.'];
   }
 
+  // Coins ever earned cannot sit below the coins currently held: staged
+  // scenes set coins directly, so lift coinsTotal to match before the
+  // quest update runs (it adds +10 to both on any fresh completion).
+  world.stats.coinsTotal = Math.max(world.stats.coinsTotal, world.coins);
   updateQuests(world, qs);
   return { world, qs, ui };
 }

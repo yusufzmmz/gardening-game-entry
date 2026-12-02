@@ -3,12 +3,13 @@
 // verbs a click or key triggers. Drawing lives in render.js.
 
 import { VIEW_W, VIEW_H, TOOLS, CROPS, cropById, BEDS, PLOTS_PER_BED, MODES } from './config.js';
-import { newWorld, plant, water, harvest, till, compost, clearPest, buyTool, buySeeds, buyBedUpgrade, sellHarvest, craft, endDay, plotAt, bedOf } from './world.js';
+import { newWorld, plant, water, harvest, till, compost, clearPest, buyTool, buySeeds, buyBedUpgrade, installHive, sellHarvest, craft, endDay, plotAt, bedOf } from './world.js';
 import { RECIPES } from './kitchen.js';
+import { hiveActive } from './apiary.js';
 import { newQuestState, updateQuests } from './quests.js';
 import { newInput, attachInput, drainKeys, takeClick } from './input.js';
 import { newAudio, sfx } from './audio.js';
-import { draw, LAYOUT, plotRect, toolRect, seedRowRect, endDayRect } from './render.js';
+import { draw, LAYOUT, plotRect, toolRect, seedRowRect, endDayRect, apiaryInstallRect } from './render.js';
 import { stageShot } from './shots.js';
 import { shopOrder } from './crops.js';
 import { seasonForDay } from './weather.js';
@@ -37,7 +38,7 @@ if (shotName) {
 } else {
   world = newWorld('story');
   qs = newQuestState();
-  ui = { screen: 'title', shopOpen: false, kitchenOpen: false, daySummary: false, hoverPlot: -1, hoverMode: -1, mouse: { x: 640, y: 360 }, mouseInGarden: false };
+  ui = { screen: 'title', shopOpen: false, kitchenOpen: false, apiaryOpen: false, daySummary: false, hoverPlot: -1, hoverMode: -1, mouse: { x: 640, y: 360 }, mouseInGarden: false };
   requestAnimationFrame(frame);
 }
 
@@ -99,8 +100,9 @@ function step(dt) {
     }
   }
   if (keys.crop) { world.selectedCrop = keys.crop; sfx.click(audio); }
-  if (keys.shop) { ui.shopOpen = !ui.shopOpen; ui.kitchenOpen = false; sfx.click(audio); }
-  if (keys.kitchen) { ui.kitchenOpen = !ui.kitchenOpen; ui.shopOpen = false; sfx.click(audio); }
+  if (keys.shop) { ui.shopOpen = !ui.shopOpen; ui.kitchenOpen = false; ui.apiaryOpen = false; sfx.click(audio); }
+  if (keys.kitchen) { ui.kitchenOpen = !ui.kitchenOpen; ui.shopOpen = false; ui.apiaryOpen = false; sfx.click(audio); }
+  if (keys.apiary) { ui.apiaryOpen = !ui.apiaryOpen; ui.shopOpen = false; ui.kitchenOpen = false; sfx.click(audio); }
   if (keys.sell) { sellBasket(); }
   if (keys.endDay) { doEndDay(); }
   if (rawPressed.includes('r') && world.over) { restart(); }
@@ -124,6 +126,7 @@ function startGame(modeIndex) {
   ui.screen = 'game';
   ui.shopOpen = false;
   ui.kitchenOpen = false;
+  ui.apiaryOpen = false;
   ui.daySummary = false;
   sfx.quest(audio);
 }
@@ -134,6 +137,7 @@ function restart() {
   ui.screen = 'game';
   ui.shopOpen = false;
   ui.kitchenOpen = false;
+  ui.apiaryOpen = false;
   ui.daySummary = false;
 }
 
@@ -153,6 +157,7 @@ function doEndDay() {
   ui.daySummary = true;
   ui.shopOpen = false;
   ui.kitchenOpen = false;
+  ui.apiaryOpen = false;
   sfx.click(audio);
 }
 
@@ -178,11 +183,11 @@ function handleClick(x, y) {
   }
 
   if (ui.kitchenOpen) {
-    // Kitchen rows: cook buttons.
+    // Kitchen rows: cook buttons (row geometry matches drawKitchen).
     const kx = (VIEW_W - 560) / 2;
     const ky = 80;
     for (let i = 0; i < RECIPES.length; i++) {
-      const ry = ky + 36 + i * 40;
+      const ry = ky + 44 + i * 40;
       if (x >= kx + 560 - 110 && x <= kx + 560 - 14 && y >= ry && y <= ry + 30) {
         const done = craft(world, RECIPES[i].id);
         if (done) {
@@ -193,6 +198,22 @@ function handleClick(x, y) {
       }
     }
     ui.kitchenOpen = false;
+    return;
+  }
+
+  if (ui.apiaryOpen) {
+    // Apiary rows: install-hive buttons.
+    for (let bed = 0; bed < BEDS; bed++) {
+      const r = apiaryInstallRect(bed);
+      if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+        if (installHive(world, bed)) {
+          sfx.coin(audio);
+          world.floats.push({ x: 640, y: 100, text: `🐝 Beehive on Bed ${bed + 1}!`, color: '#7a5200', t: 0 });
+        } else { sfx.error(audio); }
+        return;
+      }
+    }
+    ui.apiaryOpen = false;
     return;
   }
 
@@ -245,10 +266,11 @@ function handleClick(x, y) {
         world.floats.push({ x: cx, y: cy - 20, text: 'WATERED!', color: '#2c6aa8', t: 0 });
       } else { sfx.error(audio); }
     } else if (tool === 'basket') {
+      const pollinated = hiveActive(world, bedOf(idx));
       const n = harvest(world, idx);
       if (n > 0) {
         sfx.harvest(audio);
-        world.floats.push({ x: cx, y: cy - 20, text: `HARVEST +${n}!`, color: '#3f7d2c', t: 0 });
+        world.floats.push({ x: cx, y: cy - 20, text: pollinated ? `🐝 HARVEST +${n}!` : `HARVEST +${n}!`, color: '#3f7d2c', t: 0 });
       } else { sfx.error(audio); }
     } else if (tool === 'hoe') {
       if (till(world, idx)) { sfx.click(audio); } else { sfx.error(audio); }

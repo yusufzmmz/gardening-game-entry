@@ -21,13 +21,16 @@ export function isReady(plot) {
 }
 
 // A crop grows only on a day it was watered. Out of its season it grows
-// at half speed — unless its bed has a greenhouse.
-export function growthPerDay(plot, day, bedHasGreenhouse) {
+// at half speed — unless its bed has a greenhouse. A bed the bees work
+// (hiveActive) grows half again as fast: pollination is the reward for
+// keeping blooms on the bed.
+export function growthPerDay(plot, day, bedHasGreenhouse, hiveBoost = false) {
   if (!plot.crop) return 0;
   if (plot.moisture < 25 && !plot.wateredToday) return 0;
   const crop = cropById(plot.crop);
   const inSeason = crop.season === seasonForDay(day).id;
   let rate = inSeason || bedHasGreenhouse ? 1 : 0.5;
+  if (hiveBoost) rate *= 1.5;
   if (plot.fertility < 30) rate *= 0.5; // starved soil slows growth
   return rate;
 }

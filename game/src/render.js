@@ -4,11 +4,12 @@
 // Layout (1280x720): top bar, left seed/harvest panel, garden centre,
 // right calendar/quest panel, bottom toolbar.
 
-import { VIEW_W, VIEW_H, PALETTE, TOOLS, CROPS, cropById, SEASONS, BEDS, PLOTS_PER_BED } from './config.js';
+import { VIEW_W, VIEW_H, PALETTE, TOOLS, CROPS, cropById, SEASONS, BEDS, PLOTS_PER_BED, GAME_TAGLINE, QUESTS } from './config.js';
 import { seasonForDay, dayInSeason, isMarketDay, weatherInfo, forecast, calendarDays } from './weather.js';
 import { stageOf, isReady, sellPrice, shopOrder } from './crops.js';
 import { bedOf, growingCount, readyCount, harvestValue, seasonGoal } from './world.js';
 import { RECIPES, recipeById, canCook, haveFor, rawValue, premiumPct, pantryValue, pantryCount } from './kitchen.js';
+import { hiveActive, hiveCount, activeHiveCount, honeyValue, HIVE_COST, HONEY_EVERY_DAYS } from './apiary.js';
 import { questProgress, nextQuest } from './quests.js';
 import { drawPlant } from './plants.js';
 
@@ -40,6 +41,12 @@ export function seedRowRect(i) {
 
 export function endDayRect() {
   return { x: LAYOUT.toolbar.x + 8 + 9 * 76, y: LAYOUT.toolbar.y + 8, w: 84, h: 60 };
+}
+
+// The Apiary overlay's per-bed Install button, shared with main.js hit-testing.
+export function apiaryInstallRect(bed) {
+  const x = (VIEW_W - 560) / 2;
+  return { x: x + 560 - 140, y: 80 + 52 + bed * 62, w: 126, h: 30 };
 }
 
 function panel(ctx, x, y, w, h, title) {
@@ -90,6 +97,7 @@ export function draw(ctx, world, qs, ui) {
   drawCursorTool(ctx, world, ui);
   if (ui.shopOpen) drawShop(ctx, world);
   if (ui.kitchenOpen) drawKitchen(ctx, world);
+  if (ui.apiaryOpen) drawApiary(ctx, world);
   if (ui.daySummary) drawDaySummary(ctx, world, ui);
   if (world.over) drawGameOver(ctx, world, qs);
 }
@@ -101,7 +109,7 @@ function drawTitle(ctx, ui) {
   ctx.beginPath(); ctx.arc(640, 150, 110, 0, Math.PI * 2); ctx.fill();
   text(ctx, '🌱', 640, 195, 90, '#3f7d2c', 'bold', 'center');
   text(ctx, 'BLOOMWARD', 640, 300, 64, '#fffaf0', 'bold', 'center');
-  text(ctx, '12 crops · 24 beds · 4 seasons · 12 quests · 3 modes', 640, 340, 20, '#eaf7d8', '', 'center');
+  text(ctx, GAME_TAGLINE, 640, 340, 20, '#eaf7d8', '', 'center');
   text(ctx, 'Plant it. Water it. Watch it grow. Sell it on market day.', 640, 372, 16, '#eaf7d8', '', 'center');
   const modes = [
     ['1', 'Season Story', '28 days · 4 seasons · 12 quests · earn 500 coins'],
@@ -131,10 +139,9 @@ function drawTopBar(ctx, world, qs) {
   if (isMarketDay(world.day)) text(ctx, '★ MARKET DAY +50%', 680, 33, 15, '#ffe08a', 'bold');
   const nq = nextQuest(world, qs);
   const done = qs.done.size;
-  text(ctx, `Quests ${done}/12`, 900, 33, 15, '#eaf7d8', 'bold');
+  text(ctx, `Quests ${done}/${QUESTS.length}`, 880, 33, 15, '#eaf7d8', 'bold');
   if (nq) text(ctx, `Next: ${nq.name}`, 990, 33, 13, '#eaf7d8');
   else text(ctx, 'All quests done! ★', 990, 33, 13, '#ffe08a', 'bold');
-  text(ctx, `${world.mode === 'story' ? 'Season Story' : world.mode === 'timed' ? 'Timed Harvest' : 'Zen Sandbox'}`, 1180, 33, 12, '#cfe8b8', '', 'right');
 }
 
 function drawLeftPanel(ctx, world) {
@@ -174,7 +181,6 @@ function drawLeftPanel(ctx, world) {
     text(ctx, `${sellPrice(crop, world.day, isMarketDay(world.day)) * n}c`, p.x + p.w - 12, y, 12, PALETTE.gold, 'bold', 'right');
     y += 16;
   }
-  if (entries.length > 3) { text(ctx, `+${entries.length - 3} more crops`, p.x + 12, y, 11, PALETTE.muted); y += 16; }
   y += 4;
   const value = harvestValue(world);
   ctx.fillStyle = '#fff3c4';
@@ -196,6 +202,15 @@ function drawLeftPanel(ctx, world) {
     text(ctx, `${recipe.icon} ${recipe.name} ×${n}`, p.x + 12, y, 12, PALETTE.ink);
     text(ctx, `${recipe.sell * n}c`, p.x + p.w - 12, y, 12, PALETTE.gold, 'bold', 'right');
     y += 16;
+  }
+  // 🍯 Honey — the apiary's jars, sold with the basket by [S]. One short
+  // line, always shown: it advertises the Apiary key even before the
+  // first hive. Kept short on purpose: the garden panel is drawn after
+  // this one, so a long line would be painted over past x=216.
+  if ((world.honey ?? 0) > 0) {
+    text(ctx, `🍯 Wildflower Honey ×${world.honey} · ${honeyValue(world)}c`, p.x + 12, y, 11, PALETTE.ink);
+  } else {
+    text(ctx, '🍯 No honey — open Apiary [H]', p.x + 12, y, 11, PALETTE.muted);
   }
 }
 
@@ -227,11 +242,42 @@ function drawGarden(ctx, world, ui) {
     if (up.scarecrow) { text(ctx, '🎃', ux, gy + 2, 13); ux += 22; }
     if (up.sprinkler) { text(ctx, '💧', ux, gy + 2, 13); ux += 22; }
     if (up.greenhouse) { text(ctx, '🏠', ux, gy + 2, 13); ux += 22; }
+    if (up.hive) { text(ctx, '🐝', ux, gy + 2, 13); ux += 22; }
     for (let slot = 0; slot < PLOTS_PER_BED; slot++) {
       drawPlot(ctx, world, bed * PLOTS_PER_BED + slot, plotRect(bed, slot), ui);
     }
+    if (up.hive) drawHive(ctx, world, bed, gy);
   }
-  text(ctx, 'Click a plot with the selected tool · [Space] End day · [B] Shop · [K] Kitchen · [S] Sell', g.x + 4, g.y + g.h - 6, 11, '#eaf7d8');
+  text(ctx, 'Click a plot with the selected tool · [Space] End day · [B] Shop · [K] Kitchen · [H] Apiary · [S] Sell', g.x + 4, g.y + g.h - 6, 11, '#eaf7d8');
+}
+
+// The beehive at the right end of its bed, with its bees out working when
+// the bed blooms. Drawn past the last plot, in the bed strip's spare 38px.
+function drawHive(ctx, world, bed, gy) {
+  const g = LAYOUT.garden;
+  const hx = g.x + g.w - 34;
+  const hy = gy + 26;
+  ctx.fillStyle = '#c98f2e';
+  roundRect(ctx, hx, hy, 30, 40, 6); ctx.fill();
+  ctx.fillStyle = '#8a5a12';
+  roundRect(ctx, hx - 3, hy - 6, 36, 10, 5); ctx.fill();
+  for (let s = 0; s < 3; s++) ctx.fillRect(hx + 4, hy + 10 + s * 11, 22, 3);
+  ctx.fillStyle = '#5d3d22';
+  ctx.beginPath(); ctx.arc(hx + 15, hy + 36, 3, 0, Math.PI * 2); ctx.fill();
+  if (!hiveActive(world, bed)) return; // quiet hive: no bees out
+  // Three bees, their spots shifting a little with the day so the garden
+  // feels alive between screenshots.
+  const j = (world.day * 7 + bed * 13) % 5 - 2;
+  for (const [dx, dy] of [[-12 + j, 4], [36, 22 - j], [10, -16 + j]]) {
+    const bx = hx + dx, by = hy + dy;
+    ctx.fillStyle = '#f2c230';
+    ctx.beginPath(); ctx.arc(bx, by, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#2e2a22';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(bx - 2, by - 3); ctx.lineTo(bx - 2, by + 3); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath(); ctx.ellipse(bx + 2, by - 5, 3, 2, -0.5, 0, Math.PI * 2); ctx.fill();
+  }
 }
 
 function drawPlot(ctx, world, idx, r, ui) {
@@ -307,17 +353,19 @@ function drawRightPanel(ctx, world, qs) {
   roundRect(ctx, p.x + 10, y + 6, bw * (goal.progress / goal.target), 10, 5); ctx.fill();
   text(ctx, goal.done ? `★ GOAL DONE — +${goal.bonus} coins earned` : `${goal.progress}/${goal.target} crops · +${goal.bonus} coins when done`, p.x + 10, y + 30, 11, goal.done ? '#3f7d2c' : PALETTE.ink, 'bold');
   y += 52;
-  text(ctx, '🏆 QUESTS — 12 to complete', p.x + 10, y, 13, PALETTE.ink, 'bold');
+  text(ctx, `🏆 QUESTS — ${QUESTS.length} to complete`, p.x + 10, y, 13, PALETTE.ink, 'bold');
   y += 6;
   const list = questProgress(world, qs);
   for (const q of list) {
-    y += 17;
+    y += 15;
     text(ctx, q.done ? '✅' : '⬜', p.x + 10, y, 11);
     text(ctx, q.name, p.x + 30, y, 11, q.done ? PALETTE.muted : PALETTE.ink, q.done ? '' : 'bold');
     text(ctx, `${q.progress}/${q.target}`, p.x + p.w - 10, y, 11, q.done ? '#3f7d2c' : PALETTE.muted, '', 'right');
   }
-  y += 24;
+  y += 14;
   text(ctx, `🌱 ${growingCount(world)} growing · ✅ ${readyCount(world)} ready · 🪙 ${world.coins} coins`, p.x + 10, y, 12, PALETTE.ink, 'bold');
+  y += 16;
+  text(ctx, `🐝 ${hiveCount(world)} hive${hiveCount(world) === 1 ? '' : 's'} · ${activeHiveCount(world)} humming · 🍯 ${world.honey ?? 0} jars of honey`, p.x + 10, y, 12, PALETTE.ink, 'bold');
 }
 
 function drawToolbar(ctx, world, ui) {
@@ -437,7 +485,7 @@ function drawKitchen(ctx, world) {
     const ok = canCook(world, recipe);
     text(ctx, recipe.icon, x + 20, ry + 16, 16, PALETTE.ink, '', 'center');
     text(ctx, recipe.name, x + 42, ry + 14, 14, PALETTE.ink, 'bold');
-    const needText = have.map((n) => `${n.n}× ${n.name} (have ${n.have})`).join(' + ');
+    const needText = have.map((n) => `${n.n ?? n.honey}× ${n.name} (have ${n.have})`).join(' + ');
     text(ctx, `${needText} → sells ${recipe.sell}c · raw ${rawValue(recipe)}c · +${premiumPct(recipe)}%`, x + 42, ry + 30, 11, ok ? '#3f7d2c' : PALETTE.muted);
     ctx.fillStyle = ok ? '#3f7d2c' : '#b0a888';
     roundRect(ctx, x + w - 110, ry, 96, 30, 8); ctx.fill();
@@ -446,8 +494,40 @@ function drawKitchen(ctx, world) {
   });
   const pv = pantryValue(world);
   const pc = pantryCount(world);
-  text(ctx, `Pantry: ${pc} goods worth ${pv} coins — [S] sells basket + pantry together.`, x + 14, y + 44 + 6 * 40 + 8, 12, PALETTE.ink, 'bold');
+  text(ctx, `Pantry: ${pc} goods worth ${pv} coins — [S] sells basket + pantry together.`, x + 14, y + 44 + RECIPES.length * 40 + 8, 12, PALETTE.ink, 'bold');
   text(ctx, 'Cook before a market day: the same +50% applies to every cooked good.', x + 14, y + h - 12, 12, PALETTE.muted);
+}
+
+function drawApiary(ctx, world) {
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  const w = 560, h = 560, x = (VIEW_W - w) / 2, y = 80;
+  panel(ctx, x, y, w, h, `🐝 BLOOMWARD APIARY — bees work the blooms  [H] close`);
+  text(ctx, 'One hive per bed · 45 coins · a hive works only while its bed blooms.', x + 14, y + 34, 12, PALETTE.muted);
+  text(ctx, 'Bees pollinate the whole bed: crops grow +50% faster and yield +1.', x + 14, y + 52, 12, PALETTE.muted);
+  for (let bed = 0; bed < BEDS; bed++) {
+    const ry = y + 70 + bed * 62;
+    const up = world.bedUpgrades[bed];
+    const season = SEASONS[bed];
+    text(ctx, `Bed ${bed + 1} · ${season.name} bed`, x + 14, ry + 14, 14, PALETTE.ink, 'bold');
+    if (up.hive) {
+      const active = hiveActive(world, bed);
+      const inDays = HONEY_EVERY_DAYS - up.hiveTimer;
+      text(ctx, active ? `🐝 Hive humming — blooms found · next honey in ${inDays} day${inDays === 1 ? '' : 's'}` : '🐝 Hive quiet — no blooms on this bed yet', x + 14, ry + 32, 12, active ? '#3f7d2c' : PALETTE.muted);
+      text(ctx, 'Installed ✓', x + w - 77, ry + 20, 12, '#3f7d2c', 'bold', 'center');
+    } else {
+      text(ctx, 'No hive yet — bees would love these blooms.', x + 14, ry + 32, 12, PALETTE.muted);
+      const r = apiaryInstallRect(bed);
+      const afford = world.coins >= HIVE_COST;
+      ctx.fillStyle = afford ? '#3f7d2c' : '#b0a888';
+      roundRect(ctx, r.x, r.y, r.w, r.h, 8); ctx.fill();
+      text(ctx, `Install ${HIVE_COST}c`, r.x + r.w / 2, r.y + 20, 12, '#fffaf0', 'bold', 'center');
+    }
+  }
+  const hy = y + 70 + BEDS * 62 + 8;
+  text(ctx, `🍯 Wildflower Honey: ${world.honey ?? 0} jars · ${honeyValue(world)}c — [S] sells it with the basket (+50% on market day).`, x + 14, hy, 12, PALETTE.ink, 'bold');
+  text(ctx, `Hives: ${hiveCount(world)} installed · ${activeHiveCount(world)} humming · ${world.stats.honeyMade} jars made so far.`, x + 14, hy + 22, 12, PALETTE.muted);
+  text(ctx, 'Honey also sweetens the kitchen: two recipes cook with it for +33%.', x + 14, y + h - 12, 12, PALETTE.muted);
 }
 
 function drawDaySummary(ctx, world, ui) {
@@ -473,7 +553,7 @@ function drawGameOver(ctx, world, qs) {
   panel(ctx, x, y, w, h, '🌻 The season turns — story complete!');
   let yy = y + 52;
   text(ctx, `Final coins: ${world.coins}  ·  Crops harvested: ${world.stats.harvested}`, x + 24, yy, 16, PALETTE.ink, 'bold'); yy += 30;
-  text(ctx, `Quests completed: ${qs.done.size} / 12`, x + 24, yy, 16, PALETTE.ink, 'bold'); yy += 30;
+  text(ctx, `Quests completed: ${qs.done.size} / ${QUESTS.length}`, x + 24, yy, 16, PALETTE.ink, 'bold'); yy += 30;
   text(ctx, `Score: ${world.score}`, x + 24, yy, 16, '#3f7d2c', 'bold'); yy += 40;
   text(ctx, world.coins >= 500 ? '★ Master Gardener! 500 coins earned.' : 'The garden keeps growing — play Zen Sandbox for more.', x + 24, yy, 14, PALETTE.muted);
   yy += 40;

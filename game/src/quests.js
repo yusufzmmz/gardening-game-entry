@@ -1,5 +1,5 @@
 // Bloomward — quests.js
-// One job: the twelve structured quests — progress, completion and the
+// One job: the fifteen structured quests — progress, completion and the
 // "next quest" the HUD shows. Progress is read from world.stats, with
 // peaks kept here so a one-day quest survives the day rollover.
 
@@ -28,6 +28,9 @@ function progressOf(quest, world, qs) {
     case 'coinsDay': return Math.max(qs.peaks.coinsDay, s.coinsDay);
     case 'growingAtOnce': return Math.max(qs.peaks.growingAtOnce, s.growingAtOnce);
     case 'coinsTotal': return s.coinsTotal;
+    case 'hives': return s.hives;
+    case 'honeyMade': return s.honeyMade;
+    case 'pollinated': return s.pollinated;
     default: return 0;
   }
 }

@@ -10,6 +10,7 @@ import {
 import { seasonForDay, weatherForDay, isMarketDay, weatherInfo } from './weather.js';
 import { newPlot, growthPerDay, isReady, sellPrice } from './crops.js';
 import { recipeById, canCook } from './kitchen.js';
+import { hiveActive, honeyValue, HIVE_COST, HONEY_SELL, HONEY_EVERY_DAYS } from './apiary.js';
 import { mulberry32, rangeInt } from './random.js';
 
 export function newWorld(mode = 'story') {
@@ -22,8 +23,9 @@ export function newWorld(mode = 'story') {
     seeds: { ...START_SEEDS },
     harvest: {},          // cropId -> count in the basket
     pantry: {},          // recipeId -> cooked goods waiting to sell
+    honey: 0,            // jars of Wildflower Honey from the apiary
     plots,
-    bedUpgrades: Array.from({ length: BEDS }, () => ({ scarecrow: false, sprinkler: false, greenhouse: false })),
+    bedUpgrades: Array.from({ length: BEDS }, () => ({ scarecrow: false, sprinkler: false, greenhouse: false, hive: false, hiveTimer: 0 })),
     ownedTools: new Set(['trowel', 'can', 'basket', 'hoe', 'compost']),
     selectedTool: 'can',
     selectedCrop: 'springpea',
@@ -36,6 +38,11 @@ export function newWorld(mode = 'story') {
       harvestedSeason: 0,   // crops harvested inside the current season
       seasonGoalDone: null, // season id whose Harvest Festival already paid
       cooked: 0,            // goods cooked in the kitchen
+      hives: 0,             // beehives installed
+      honeyMade: 0,         // jars of Wildflower Honey made
+      honeySold: 0,         // jars of honey sold
+      honeyCooked: 0,       // honey recipes cooked
+      pollinated: 0,        // crops harvested with the bees' +1 yield
     },
     questsDone: new Set(),
     dayEvents: [],        // banners shown at the day summary
@@ -96,7 +103,10 @@ export function harvest(world, plotIndex) {
   const plot = world.plots[plotIndex];
   if (!isReady(plot)) return 0;
   const crop = cropById(plot.crop);
-  const n = crop.yield;
+  // Pollination: a bed the bees work yields one extra crop per harvest.
+  const pollinated = hiveActive(world, bedOf(plotIndex));
+  const n = crop.yield + (pollinated ? 1 : 0);
+  if (pollinated) world.stats.pollinated += n;
   world.harvest[crop.id] = (world.harvest[crop.id] ?? 0) + n;
   world.stats.harvested += n;
   if (crop.id === 'lantern-pumpkin') world.stats.harvestPumpkin += 1;
@@ -155,6 +165,20 @@ export function buyBedUpgrade(world, bed, upgradeId) {
   return true;
 }
 
+// Install a beehive on a bed (45c, from the Apiary overlay [H]).
+// Returns true when the hive went up.
+export function installHive(world, bed) {
+  const up = world.bedUpgrades[bed];
+  if (!up || up.hive) return false;
+  if (world.coins < HIVE_COST) return false;
+  world.coins -= HIVE_COST;
+  up.hive = true;
+  up.hiveTimer = 0;
+  world.stats.hives += 1;
+  addLog(world, `Beehive raised on Bed ${bed + 1} (−${HIVE_COST} coins).`);
+  return true;
+}
+
 export function buyTool(world, toolId) {
   const tool = TOOLS.find((t) => t.id === toolId);
   if (!tool || world.ownedTools.has(toolId)) return false;
@@ -175,19 +199,25 @@ export function buySeeds(world, cropId, n = 1) {
 }
 
 // Cook one recipe from the harvest basket into the pantry. The basket
-// gives up the raw crops; the pantry gains a good worth ~30% more.
+// gives up the raw crops (and the honey stock gives up its jars for honey
+// recipes); the pantry gains a good worth ~30% more.
 // Returns the recipe cooked, or null when the basket is short.
 export function craft(world, recipeId) {
   const recipe = recipeById(recipeId);
   if (!recipe || !canCook(world, recipe)) return null;
-  for (const need of recipe.needs) world.harvest[need.crop] -= need.n;
+  for (const need of recipe.needs) {
+    if (need.honey) world.honey -= need.honey;
+    else world.harvest[need.crop] -= need.n;
+  }
   world.pantry[recipe.id] = (world.pantry[recipe.id] ?? 0) + 1;
   world.stats.cooked += 1;
+  if (recipe.needs.some((n) => n.honey)) world.stats.honeyCooked += 1;
   addLog(world, `Cooked ${recipe.name} (+${recipe.sell}c when sold).`);
   return recipe;
 }
 
-// Sell the whole harvest basket. Market days pay +50%.
+// Sell the whole harvest basket, the pantry and the honey jars.
+// Market days pay +50% on all three.
 export function sellHarvest(world) {
   const market = isMarketDay(world.day);
   let total = 0;
@@ -208,12 +238,20 @@ export function sellHarvest(world) {
     goods += n;
     world.pantry[recipeId] = 0;
   }
-  if (count === 0 && goods === 0) return 0;
+  // Wildflower Honey sells with the basket too, at the same market bonus.
+  let jars = 0;
+  if ((world.honey ?? 0) > 0) {
+    jars = world.honey;
+    total += Math.round(HONEY_SELL * (market ? 1.5 : 1)) * jars;
+    world.stats.honeySold += jars;
+    world.honey = 0;
+  }
+  if (count === 0 && goods === 0 && jars === 0) return 0;
   world.coins += total;
   world.stats.coinsDay += total;
   world.stats.coinsTotal += total;
   if (market) world.stats.soldMarket += count;
-  addLog(world, `Sold ${count} crops${goods > 0 ? ` + ${goods} cooked goods` : ''} for ${total} coins${market ? ' (market day!)' : ''}.`);
+  addLog(world, `Sold ${count} crops${goods > 0 ? ` + ${goods} cooked goods` : ''}${jars > 0 ? ` + ${jars} jars of honey` : ''} for ${total} coins${market ? ' (market day!)' : ''}.`);
   return total;
 }
 
@@ -237,14 +275,31 @@ export function endDay(world) {
       plot.moisture = 100;
       plot.wateredToday = true;
     }
-    // Growth happens overnight for watered crops.
+    // Growth happens overnight for watered crops. A bed the bees work
+    // grows half again as fast.
     if (plot.crop) {
-      plot.growth += growthPerDay(plot, world.day, world.bedUpgrades[bed].greenhouse);
+      plot.growth += growthPerDay(plot, world.day, world.bedUpgrades[bed].greenhouse, hiveActive(world, bed));
       plot.moisture = Math.max(0, plot.moisture - 30);
       plot.fertility = Math.max(5, plot.fertility - 2);
     }
     plot.wateredToday = false;
   }
+
+  // Bees: an active hive (blooms on its bed) makes 1 jar of Wildflower
+  // Honey every 2 days. A hive with no blooms stays quiet.
+  let jars = 0;
+  for (let bed = 0; bed < BEDS; bed++) {
+    const up = world.bedUpgrades[bed];
+    if (!up.hive || !hiveActive(world, bed)) continue;
+    up.hiveTimer += 1;
+    if (up.hiveTimer >= HONEY_EVERY_DAYS) {
+      up.hiveTimer = 0;
+      world.honey += 1;
+      world.stats.honeyMade += 1;
+      jars += 1;
+    }
+  }
+  if (jars > 0) events.push(`🐝 The hives made ${jars} jar${jars === 1 ? '' : 's'} of Wildflower Honey.`);
 
   // Storms may flatten one unprotected crop.
   world.stormHit = null;

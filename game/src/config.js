@@ -3,7 +3,7 @@
 // weather, quests and modes. Nothing here runs; the other modules read it.
 
 export const GAME_NAME = 'Bloomward';
-export const GAME_TAGLINE = '12 crops · 6 recipes · 24 beds · 4 seasons · 12 quests · 3 modes';
+export const GAME_TAGLINE = '12 crops · 8 recipes · 24 beds · 4 seasons · 15 quests · 3 modes · 🐝 bees';
 
 // Canvas size the game is drawn at (the screenshots are 1280x720).
 export const VIEW_W = 1280;
@@ -73,13 +73,14 @@ export const PLOT_COUNT = BEDS * PLOTS_PER_BED; // 24 beds total
 
 // ---- Modes -----------------------------------------------------------------
 export const MODES = [
-  { id: 'story', name: 'Season Story', desc: '28 days · 4 seasons · 12 quests · earn 500 coins' },
+  { id: 'story', name: 'Season Story', desc: '28 days · 4 seasons · 15 quests · earn 500 coins' },
   { id: 'timed', name: 'Timed Harvest', desc: '7 days · every coin counts · best score wins' },
   { id: 'zen',   name: 'Zen Sandbox', desc: 'No clock · no quests · just the garden' },
 ];
 
 // ---- Quests ----------------------------------------------------------------
-// Twelve structured quests. Each has a named goal the HUD tracks.
+// Fifteen structured quests. Each has a named goal the HUD tracks.
+// The last three are the beekeeper's chain: hive, honey, pollination.
 export const QUESTS = [
   { id: 'first-sprout',   name: 'First Sprout',    desc: 'Plant your first seed',                 target: 1,   kind: 'planted' },
   { id: 'first-water',    name: 'First Water',     desc: 'Water 5 plots in one day',              target: 5,   kind: 'wateredDay' },
@@ -93,6 +94,9 @@ export const QUESTS = [
   { id: 'golden-harvest', name: 'Golden Harvest',  desc: 'Earn 100 coins in a single day',        target: 100, kind: 'coinsDay' },
   { id: 'green-thumb',    name: 'Green Thumb',     desc: 'Have 12 plots growing at once',         target: 12,  kind: 'growingAtOnce' },
   { id: 'master-gardener', name: 'Master Gardener', desc: 'Earn 500 coins across the story',      target: 500, kind: 'coinsTotal' },
+  { id: 'first-hive',     name: 'First Hive',      desc: 'Install a beehive on a bed',            target: 1,   kind: 'hives' },
+  { id: 'honey-harvest',  name: 'Honey Harvest',   desc: 'Collect 3 jars of Wildflower Honey',    target: 3,   kind: 'honeyMade' },
+  { id: 'pollinator',     name: 'Pollinator',      desc: 'Harvest 6 pollinated crops',            target: 6,   kind: 'pollinated' },
 ];
 
 // ---- Economy ---------------------------------------------------------------
